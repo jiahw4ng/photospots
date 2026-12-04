@@ -20,6 +20,10 @@ from PIL import Image
 MODEL, PRETRAINED = "ViT-B-32", "laion2b_s34b_b79k"
 USER_AGENT = "photospots/0.1 (hobby photo-spot finder; CLIP test)"
 
+# Below these, the top genre is reported as uncertain rather than trusted.
+MIN_TOP = 0.40     # top genre's share
+MIN_MARGIN = 0.15  # lead over the runner-up
+
 # Each genre gets a few phrasings; CLIP is more reliable when we average them.
 GENRES = {
     "landscape": ["a landscape photo", "a scenic view of nature"],
@@ -35,8 +39,12 @@ GENRES = {
     "food": ["a photo of food", "a dish on a plate"],
     "people / portrait": ["a portrait of a person", "a group of people posing"],
     "interior": ["the inside of a building", "an indoor room", "a shopping mall interior"],
-    "transport": ["a photo of a bus", "a train at a station", "an MRT train", "an airplane", "a car"],
-    "junk": ["a screenshot", "a map", "a document or text", "a diagram", "a logo"],
+    "public art / sculpture": ["a large outdoor sculpture", "a public art installation",
+                               "a street mural", "graffiti art on a wall"],
+    # Narrow on purpose: cars appear in most street photos, so "a car" is not here.
+    "transport": ["a photo of a public bus", "a train at a railway station",
+                  "a metro train at a platform", "an airplane"],
+    "not a photo": ["a screenshot", "a map", "a scanned document", "a diagram", "a logo"],
 }
 
 
@@ -83,8 +91,11 @@ def main() -> None:
             v = v / v.norm(dim=-1, keepdim=True)
             probs = (100.0 * v @ text.T).softmax(dim=-1)[0]
             top = probs.topk(3)
-            tags = ", ".join(f"{names[i]} {p:.0%}" for p, i in zip(top.values.tolist(), top.indices.tolist()))
-            print(f"{src}\n   {tags}\n")
+            ps, idx = top.values.tolist(), top.indices.tolist()
+            tags = ", ".join(f"{names[i]} {p:.0%}" for p, i in zip(ps, idx))
+            sure = ps[0] >= MIN_TOP and ps[0] - ps[1] >= MIN_MARGIN
+            verdict = names[idx[0]] if sure else "uncertain"
+            print(f"{src}\n   {verdict:<22} ({tags})\n")
             done += 1
     if done:
         print(f"{done} images in {time.time() - t0:.1f}s (includes download time)")
