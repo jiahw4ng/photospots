@@ -79,7 +79,7 @@ transport, ...) so you can judge CLIP before it goes into the pipeline.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu   # install together so versions match
 .venv/bin/pip install open_clip_torch pillow
 .venv/bin/python tools/clip_test.py some-photo.jpg
 ```
