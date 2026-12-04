@@ -71,3 +71,23 @@ All list endpoints take `min_photographers` (default 3) and `limit`.
 
 Every photo links to its source page with photographer and licence. Images
 are loaded from Wikimedia's and Flickr's servers, not re-hosted.
+
+## Trying CLIP tagging
+
+`tools/clip_test.py` tags a few images with genres (landscape, street,
+transport, ...) so you can judge CLIP before it goes into the pipeline.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install open_clip_torch pillow
+.venv/bin/python tools/clip_test.py some-photo.jpg
+```
+
+To try it on 20 random photos from your database:
+
+```bash
+docker compose exec -T db psql -U spots -d photospots -tA \
+  -c "SELECT thumb_url FROM photos WHERE thumb_url <> '' ORDER BY random() LIMIT 20" \
+  | .venv/bin/python tools/clip_test.py -
+```

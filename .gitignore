@@ -1,2 +1,4 @@
 bin/
 .env
+.venv/
+__pycache__/
