@@ -1,35 +1,8 @@
 package api
 
-import (
-	"embed"
-	"time"
+import "time"
 
-	"photospots/internal/store"
-)
-
-// The React app, built by `make web-build` into web/dist (see web/README.md).
-//
-//go:embed web
-var webFS embed.FS
-
-// A spot "has" a genre when at least this share of its photographers shot it.
-const genreShare = 0.25
-
-// Spots where at least this share of photographers shot a hidden-by-default
-// genre (transport) are left out unless that genre is asked for.
-const hiddenShare = 0.5
-
-const genreShareSQL = "0.25" // same as genreShare, for use inside SQL constants
-
-const spotCols = `s.id, ST_Y(s.geom), ST_X(s.geom), s.radius_m, s.photo_count, s.photographer_count,
-	s.score, s.label, s.cover_thumb, s.hour_histogram, s.month_histogram,
-	ARRAY(SELECT g.slug FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
-	      WHERE sg.spot_id = s.id AND sg.share >= ` + genreShareSQL + ` ORDER BY sg.share DESC)`
-
-type Server struct {
-	Store    *store.Store
-	Location *time.Location // time zone for sun times
-}
+// The JSON the API returns. web/src/api/types.ts mirrors these.
 
 type SpotView struct {
 	ID                int      `json:"id"`

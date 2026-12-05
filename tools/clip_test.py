@@ -56,46 +56,58 @@ def load_image(src: str) -> Image.Image:
     return Image.open(src).convert("RGB")
 
 
-def main() -> None:
+def genre_vectors(model, tokenizer) -> torch.Tensor:
+    """One averaged, normalised text vector per genre, in GENRES order."""
+    vecs = []
+    for prompts in GENRES.values():
+        v = model.encode_text(tokenizer(prompts))
+        v = v / v.norm(dim=-1, keepdim=True)
+        v = v.mean(dim=0)
+        vecs.append(v / v.norm())
+    return torch.stack(vecs)
+
+
+def classify(model, preprocess, text: torch.Tensor, src: str) -> str:
+    """The report for one image: its verdict and top three genres."""
+    names = list(GENRES)
+    v = model.encode_image(preprocess(load_image(src)).unsqueeze(0))
+    v = v / v.norm(dim=-1, keepdim=True)
+    probs = (100.0 * v @ text.T).softmax(dim=-1)[0]
+    top = probs.topk(3)
+    ps, idx = top.values.tolist(), top.indices.tolist()
+    tags = ", ".join(f"{names[i]} {p:.0%}" for p, i in zip(ps, idx))
+    sure = ps[0] >= MIN_TOP and ps[0] - ps[1] >= MIN_MARGIN
+    verdict = names[idx[0]] if sure else "uncertain"
+    return f"   {verdict:<22} ({tags})"
+
+
+def read_sources() -> list[str]:
     sources = sys.argv[1:]
     if sources == ["-"]:
         sources = [line.strip() for line in sys.stdin if line.strip()]
     if not sources:
         sys.exit(__doc__)
+    return sources
 
+
+def main() -> None:
+    sources = read_sources()
     t0 = time.time()
     model, _, preprocess = open_clip.create_model_and_transforms(MODEL, pretrained=PRETRAINED)
     tokenizer = open_clip.get_tokenizer(MODEL)
     model.eval()
     print(f"model loaded in {time.time() - t0:.1f}s\n")
 
-    names = list(GENRES)
     with torch.no_grad():
-        # One averaged text vector per genre.
-        text_vecs = []
-        for name in names:
-            v = model.encode_text(tokenizer(GENRES[name]))
-            v = v / v.norm(dim=-1, keepdim=True)
-            v = v.mean(dim=0)
-            text_vecs.append(v / v.norm())
-        text = torch.stack(text_vecs)
-
+        text = genre_vectors(model, tokenizer)
         t0, done = time.time(), 0
         for src in sources:
             try:
-                img = preprocess(load_image(src)).unsqueeze(0)
+                report = classify(model, preprocess, text, src)
             except Exception as e:  # bad URL, rate limit, not an image...
                 print(f"{src}\n   could not load: {e}\n")
                 continue
-            v = model.encode_image(img)
-            v = v / v.norm(dim=-1, keepdim=True)
-            probs = (100.0 * v @ text.T).softmax(dim=-1)[0]
-            top = probs.topk(3)
-            ps, idx = top.values.tolist(), top.indices.tolist()
-            tags = ", ".join(f"{names[i]} {p:.0%}" for p, i in zip(ps, idx))
-            sure = ps[0] >= MIN_TOP and ps[0] - ps[1] >= MIN_MARGIN
-            verdict = names[idx[0]] if sure else "uncertain"
-            print(f"{src}\n   {verdict:<22} ({tags})\n")
+            print(f"{src}\n{report}\n")
             done += 1
     if done:
         print(f"{done} images in {time.time() - t0:.1f}s (includes download time)")

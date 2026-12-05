@@ -14,9 +14,36 @@ import (
 	"photospots/internal/store"
 )
 
+// A patch of open ocean, so the integration test never touches real data.
+var testRegion = model.Region{
+	Name:     "test-ocean",
+	BBox:     model.BBox{MinLon: -30.01, MinLat: -0.01, MaxLon: -29.99, MaxLat: 0.01},
+	TimeZone: "UTC",
+}
+
+const inTestRegion = `geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`
+
 // Integration test: needs a PostGIS database in TEST_DATABASE_URL.
-// Uses a patch of open ocean so it never touches real data.
 func TestBuildAgainstDatabase(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	seedPhotos(t, st)
+
+	sum, err := Build(ctx, st, testRegion, cluster.DefaultParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Spots != 1 {
+		t.Fatalf("got %d spots, want 1 (summary %+v)", sum.Spots, sum)
+	}
+	checkSpotStats(t, st)
+	checkSunsetShare(t, st)
+	checkNaming(t, st)
+}
+
+// openTestStore connects, migrates, and clears test rows before and after the test.
+func openTestStore(t *testing.T) *store.Store {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL not set")
@@ -26,41 +53,35 @@ func TestBuildAgainstDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	region := model.Region{Name: "test-ocean", BBox: model.BBox{MinLon: -30.01, MinLat: -0.01, MaxLon: -29.99, MaxLat: 0.01}, TimeZone: "UTC"}
 	cleanup := func() {
 		st.DB.Exec(ctx, `DELETE FROM photos WHERE source = 'test'`)
-		st.DB.Exec(ctx, `DELETE FROM spots WHERE geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`)
+		st.DB.Exec(ctx, `DELETE FROM spots WHERE `+inTestRegion)
 		st.DB.Exec(ctx, `DELETE FROM spot_label_cache WHERE input_hash LIKE 'test-%'`)
 	}
 	cleanup()
-	defer cleanup()
+	t.Cleanup(func() {
+		cleanup()
+		st.Close()
+	})
+	return st
+}
 
+// seedPhotos adds three groups: one real spot, one prolific photographer
+// who must not make a spot alone, and one spot-sized group still waiting
+// for the tagger. Two of the spot's six photographers shot sunsets.
+func seedPhotos(t *testing.T, st *store.Store) {
+	t.Helper()
 	var photos []model.Photo
-	add := func(prefix string, lon, lat float64, photographers, each, hour int) {
-		for p := 0; p < photographers; p++ {
-			for k := 0; k < each; k++ {
-				ts := time.Date(2020, time.Month(1+p%12), 1, hour, 0, 0, 0, time.UTC)
-				photos = append(photos, model.Photo{
-					Source: "test", SourceID: fmt.Sprintf("%s-%d-%d", prefix, p, k),
-					Photographer: fmt.Sprintf("%s-person-%d", prefix, p),
-					Lon:          lon + float64(k)*0.00001, Lat: lat,
-					TakenLocal: &ts, HasTime: true, ThumbURL: "x",
-				})
-			}
-		}
-	}
-	add("sunset", -30.0, 0.0, 6, 2, 18)       // 6 photographers -> a spot, peak at 18h
-	add("balcony", -29.995, 0.005, 1, 300, 9) // 1 photographer, 300 photos -> not a spot
-	add("untagged", -29.992, 0.0, 6, 2, 12)   // would be a spot, but still pending tagging
+	photos = append(photos, photoGroup("sunset", -30.0, 0.0, 6, 2, 18)...)       // 6 photographers -> a spot, peak at 18h
+	photos = append(photos, photoGroup("balcony", -29.995, 0.005, 1, 300, 9)...) // 1 photographer, 300 photos -> not a spot
+	photos = append(photos, photoGroup("untagged", -29.992, 0.0, 6, 2, 12)...)   // would be a spot, but still pending tagging
+	ctx := context.Background()
 	if err := st.UpsertPhotos(ctx, photos); err != nil {
 		t.Fatal(err)
 	}
-	// Tag everything except the "untagged" group. Two of the six sunset
-	// photographers' photos clear the sunset threshold.
 	if _, err := st.DB.Exec(ctx, `UPDATE photos SET status = 'ok' WHERE source = 'test' AND source_id NOT LIKE 'untagged-%'`); err != nil {
 		t.Fatal(err)
 	}
@@ -71,45 +92,67 @@ func TestBuildAgainstDatabase(t *testing.T) {
 		FROM photos p, genres g WHERE p.source = 'test' AND g.slug = 'sunset'`); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	sum, err := Build(ctx, st, region, cluster.DefaultParams)
-	if err != nil {
-		t.Fatal(err)
+// photoGroup makes each of n photographers take `each` photos a metre
+// apart at lon,lat, at the given hour.
+func photoGroup(prefix string, lon, lat float64, photographers, each, hour int) []model.Photo {
+	var photos []model.Photo
+	for p := range photographers {
+		for k := range each {
+			ts := time.Date(2020, time.Month(1+p%12), 1, hour, 0, 0, 0, time.UTC)
+			photos = append(photos, model.Photo{
+				Source: "test", SourceID: fmt.Sprintf("%s-%d-%d", prefix, p, k),
+				Photographer: fmt.Sprintf("%s-person-%d", prefix, p),
+				Lon:          lon + float64(k)*0.00001, Lat: lat,
+				TakenLocal: &ts, HasTime: true, ThumbURL: "x",
+			})
+		}
 	}
-	if sum.Spots != 1 {
-		t.Fatalf("got %d spots, want 1 (summary %+v)", sum.Spots, sum)
-	}
+	return photos
+}
+
+func checkSpotStats(t *testing.T, st *store.Store) {
+	t.Helper()
 	var photographers, photoCount int
 	var hours []int32
-	err = st.DB.QueryRow(ctx, `SELECT photographer_count, photo_count, hour_histogram FROM spots
-		WHERE geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`).Scan(&photographers, &photoCount, &hours)
+	err := st.DB.QueryRow(context.Background(), `SELECT photographer_count, photo_count, hour_histogram FROM spots
+		WHERE `+inTestRegion).Scan(&photographers, &photoCount, &hours)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if photographers != 6 || photoCount != 12 || hours[18] != 6 {
 		t.Fatalf("got photographers=%d photos=%d hours[18]=%d, want 6, 12, 6", photographers, photoCount, hours[18])
 	}
+}
+
+func checkSunsetShare(t *testing.T, st *store.Store) {
+	t.Helper()
 	var share float32
-	err = st.DB.QueryRow(ctx, `SELECT sg.share FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
+	err := st.DB.QueryRow(context.Background(), `SELECT sg.share FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
 		JOIN spots s ON s.id = sg.spot_id
-		WHERE g.slug = 'sunset' AND s.geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`).Scan(&share)
+		WHERE g.slug = 'sunset' AND s.`+inTestRegion).Scan(&share)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if share < 0.33 || share > 0.34 {
 		t.Fatalf("sunset share = %v, want 2/6", share)
 	}
+}
 
-	// Naming: the first run asks the namer, a second run reuses the cache.
+// checkNaming: the first run asks the namer, a second run reuses the cache.
+func checkNaming(t *testing.T, st *store.Store) {
+	t.Helper()
+	ctx := context.Background()
 	namer := &fakeNamer{}
-	ns, err := Name(ctx, st, region, namer)
+	ns, err := Name(ctx, st, testRegion, namer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ns != (NameSummary{Spots: 1, Named: 1}) || namer.calls != 1 {
 		t.Fatalf("first naming: %+v, %d calls", ns, namer.calls)
 	}
-	ns, err = Name(ctx, st, region, namer)
+	ns, err = Name(ctx, st, testRegion, namer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +160,7 @@ func TestBuildAgainstDatabase(t *testing.T) {
 		t.Fatalf("second naming: %+v, %d calls, want the cached name and no new call", ns, namer.calls)
 	}
 	var name string
-	if err := st.DB.QueryRow(ctx, `SELECT label FROM spots
-		WHERE geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`).Scan(&name); err != nil {
+	if err := st.DB.QueryRow(ctx, `SELECT label FROM spots WHERE `+inTestRegion).Scan(&name); err != nil {
 		t.Fatal(err)
 	}
 	if name != "Test Spot sunset" {

@@ -23,32 +23,6 @@ type Spot struct {
 	Titles []string `json:"titles"` // photo titles, spread across photographers
 }
 
-// Bump when the prompt or schema changes, so cached names are regenerated.
-const promptVersion = "1"
-
-const model = "claude-haiku-5-5"
-
-const system = `You name photography spots for a map app. You get the titles of photos taken
-within about 100 m of one spot, its coordinates and its most common photo genres.
-
-Reply with the name a visitor would recognise for the place, the way a map or guidebook would
-write it: "Henderson Waves", "Siloso Beach", "Haw Par Villa", "Kent Ridge Park".
-
-- Take the name from the titles when they name the place, preferring names several titles agree on.
-- Ignore noise in titles. noise includes but is not limited to: dates, file numbers, vehicle plates, bus / train / plane / ship numbers,
-  species names, photographer names, camera details and words like "panoramio".
-- If the titles only name the subject (a bus, a bird, a flower), name the place it was shot:
-  a landmark you are confident is at these coordinates, or else the road, park or district.
-- Never invent a name. When unsure, a plain description with an area is better: "Bus stop on XYZ Road".
-- At most 6 words. No quotes, no country name, no trailing punctuation.`
-
-var schema = map[string]any{
-	"type":                 "object",
-	"properties":           map[string]any{"name": map[string]any{"type": "string"}},
-	"required":             []string{"name"},
-	"additionalProperties": false,
-}
-
 // Claude names spots with Claude Haiku.
 type Claude struct {
 	client anthropic.Client
@@ -70,12 +44,27 @@ func (c *Claude) CacheKey(s Spot) string {
 // ErrNoName means the model gave no usable name; keep the fallback label.
 var ErrNoName = errors.New("no usable name")
 
+// Name asks Claude for the spot's name. ErrNoName means it gave no usable
+// one; other errors are from the API (credentials, network, limits).
 func (c *Claude) Name(ctx context.Context, s Spot) (string, error) {
-	in, err := json.MarshalIndent(s, "", "  ")
+	params, err := request(s)
 	if err != nil {
 		return "", err
 	}
-	resp, err := c.client.Messages.New(ctx, anthropic.MessageNewParams{
+	resp, err := c.client.Messages.New(ctx, params)
+	if err != nil {
+		return "", err
+	}
+	return parseName(resp)
+}
+
+// request shows the model the spot as JSON and asks for {"name": ...}.
+func request(s Spot) (anthropic.MessageNewParams, error) {
+	in, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return anthropic.MessageNewParams{}, err
+	}
+	return anthropic.MessageNewParams{
 		Model:     model,
 		MaxTokens: 1024, // leaves room for thinking before the short answer
 		System:    []anthropic.TextBlockParam{{Text: system}},
@@ -86,10 +75,11 @@ func (c *Claude) Name(ctx context.Context, s Spot) (string, error) {
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(anthropic.NewTextBlock(string(in))),
 		},
-	})
-	if err != nil {
-		return "", err
-	}
+	}, nil
+}
+
+// parseName reads the name from a finished response's JSON text block.
+func parseName(resp *anthropic.Message) (string, error) {
 	if resp.StopReason != anthropic.StopReasonEndTurn {
 		return "", fmt.Errorf("%w: stop reason %s", ErrNoName, resp.StopReason)
 	}
@@ -105,6 +95,8 @@ func (c *Claude) Name(ctx context.Context, s Spot) (string, error) {
 	return "", fmt.Errorf("%w: no text in response", ErrNoName)
 }
 
+// clean trims quotes and punctuation the model may add, and rejects empty
+// or rambling names.
 func clean(name string) (string, error) {
 	name = strings.Trim(strings.TrimSpace(name), `"'.`)
 	if name == "" || len(name) > 80 {
