@@ -1,5 +1,8 @@
 -- Applied by `photospots migrate`. Every statement is idempotent.
 CREATE EXTENSION IF NOT EXISTS postgis;
+-- Brings an existing database up to the PostGIS version installed in the image
+-- (no-op when already current).
+ALTER EXTENSION postgis UPDATE;
 
 -- One row per photo from any source (Wikimedia Commons, Flickr, ...).
 CREATE TABLE IF NOT EXISTS photos (
