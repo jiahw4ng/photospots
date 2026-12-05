@@ -41,6 +41,14 @@ tidy: ## Tidy go.mod and go.sum
 .PHONY: check
 check: lint test ## Lint and test, e.g. before committing
 
+.PHONY: ci
+ci: ## Run what GitHub Actions runs (.github/workflows/ci.yml), one step after another
+	$(MAKE) lint
+	$(MAKE) db
+	$(MAKE) test-integration
+	cd web && npm ci && npm run lint && npm run build
+	docker compose build app
+
 .PHONY: tools
 tools: ## Install golangci-lint at the pinned version
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
