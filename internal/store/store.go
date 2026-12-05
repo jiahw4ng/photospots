@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -72,7 +73,7 @@ func (s *Store) UpsertPhotos(ctx context.Context, photos []model.Photo) error {
 func (s *Store) GetState(ctx context.Context, key string) (string, error) {
 	var v string
 	err := s.DB.QueryRow(ctx, `SELECT value FROM ingest_state WHERE key = $1`, key).Scan(&v)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	return v, err

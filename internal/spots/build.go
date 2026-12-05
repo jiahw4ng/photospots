@@ -59,7 +59,7 @@ func Build(ctx context.Context, st *store.Store, region model.Region, params clu
 	if err != nil {
 		return sum, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // no-op after Commit
 
 	env := []any{region.BBox.MinLon, region.BBox.MinLat, region.BBox.MaxLon, region.BBox.MaxLat}
 	if _, err := tx.Exec(ctx, `DELETE FROM spots WHERE geom && ST_MakeEnvelope($1,$2,$3,$4,4326)`, env...); err != nil {

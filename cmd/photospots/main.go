@@ -12,13 +12,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
-	"sort"
+	"slices"
 	"time"
 
 	"photospots/internal/api"
@@ -35,21 +37,34 @@ func main() {
 	if len(os.Args) < 2 {
 		usage()
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+	err := run(os.Args[1], os.Args[2:])
+	if errors.Is(err, errUsage) {
+		usage()
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
 
-	cmd, args := os.Args[1], os.Args[2:]
+var errUsage = errors.New("unknown command")
+
+// run does the work of main. It returns errors instead of exiting so that
+// deferred cleanup (signal handler, database pool) always runs.
+func run(cmd string, args []string) error {
 	fsFlags := flag.NewFlagSet(cmd, flag.ExitOnError)
 	regionName := fsFlags.String("region", "singapore", "region to work on")
 	addr := fsFlags.String("addr", ":8080", "listen address (serve)")
 	fresh := fsFlags.Bool("fresh", false, "Commons: ignore saved progress and re-import everything")
 	since := fsFlags.String("since", "", "Flickr: only photos uploaded after this date (default: resume from last run, else 2004-01-01)")
-	fsFlags.Parse(args)
+	_ = fsFlags.Parse(args) // ExitOnError: bad flags exit here, Parse never returns an error
 
 	region, ok := model.Regions[*regionName]
 	if !ok {
-		log.Fatalf("unknown region %q (known: %v)", *regionName, regionNames())
+		return fmt.Errorf("unknown region %q (known: %v)", *regionName, regionNames())
 	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -57,121 +72,168 @@ func main() {
 	}
 	st, err := store.Open(ctx, dsn)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer st.Close()
 
 	switch cmd {
 	case "migrate":
-		check(st.Migrate(ctx))
+		if err := st.Migrate(ctx); err != nil {
+			return err
+		}
 		log.Print("schema up to date")
+		return nil
 	case "ingest-commons":
-		check(st.Migrate(ctx))
-		prefix := "commons:" + region.Name + ":done:"
-		if *fresh {
-			check(st.ClearState(ctx, prefix))
+		return ingestCommons(ctx, st, region, *fresh)
+	case "ingest-flickr":
+		return ingestFlickr(ctx, st, region, *since)
+	case "cluster":
+		start := time.Now()
+		sum, err := spots.Build(ctx, st, region, cluster.DefaultParams)
+		if err != nil {
+			return err
 		}
-		done, err := st.StateKeys(ctx, prefix)
-		check(err)
-		boxKey := func(b model.BBox) string {
-			return fmt.Sprintf("%s%.5f,%.5f,%.5f,%.5f", prefix, b.MinLon, b.MinLat, b.MaxLon, b.MaxLat)
-		}
-		if len(done) > 0 {
-			log.Printf("commons: resuming, %d areas already done (use -fresh to start over)", len(done))
-		}
+		log.Printf("cluster: %d photos → %d photographer-locations → %d spots (%d photos in spots) in %s",
+			sum.Photos, sum.PhotographerPoints, sum.Spots, sum.PhotosInSpots, time.Since(start).Round(time.Millisecond))
+		return nil
+	case "serve":
+		return serve(ctx, st, region, *addr)
+	default:
+		return errUsage
+	}
+}
 
-		total, areas := 0, 0
-		start, lastLog := time.Now(), time.Now()
-		progress := func(force bool) {
-			if force || time.Since(lastLog) > 15*time.Second {
-				log.Printf("commons: %d photos imported, %d areas finished (%s)", total, areas, time.Since(start).Round(time.Second))
-				lastLog = time.Now()
-			}
+func ingestCommons(ctx context.Context, st *store.Store, region model.Region, fresh bool) error {
+	if err := st.Migrate(ctx); err != nil {
+		return err
+	}
+	prefix := "commons:" + region.Name + ":done:"
+	if fresh {
+		if err := st.ClearState(ctx, prefix); err != nil {
+			return err
 		}
-		cc := commons.New()
-		if os.Getenv("VERBOSE") != "" {
-			cc.Log = log.Printf
+	}
+	done, err := st.StateKeys(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	boxKey := func(b model.BBox) string {
+		return fmt.Sprintf("%s%.5f,%.5f,%.5f,%.5f", prefix, b.MinLon, b.MinLat, b.MaxLon, b.MaxLat)
+	}
+	if len(done) > 0 {
+		log.Printf("commons: resuming, %d areas already done (use -fresh to start over)", len(done))
+	}
+
+	total, areas := 0, 0
+	start, lastLog := time.Now(), time.Now()
+	progress := func(force bool) {
+		if force || time.Since(lastLog) > 15*time.Second {
+			log.Printf("commons: %d photos imported, %d areas finished (%s)", total, areas, time.Since(start).Round(time.Second))
+			lastLog = time.Now()
 		}
-		cc.IsDone = func(b model.BBox) bool { return done[boxKey(b)] }
-		cc.MarkDone = func(b model.BBox) error {
-			areas++
-			progress(false)
-			return st.SetState(ctx, boxKey(b), time.Now().UTC().Format(time.RFC3339))
+	}
+	cc := commons.New()
+	if os.Getenv("VERBOSE") != "" {
+		cc.Log = log.Printf
+	}
+	cc.IsDone = func(b model.BBox) bool { return done[boxKey(b)] }
+	cc.MarkDone = func(b model.BBox) error {
+		areas++
+		progress(false)
+		return st.SetState(ctx, boxKey(b), time.Now().UTC().Format(time.RFC3339))
+	}
+	log.Printf("commons: importing %s (progress every 15s)", region.Name)
+	err = cc.Fetch(ctx, region.BBox, func(ph []model.Photo) error {
+		if err := st.UpsertPhotos(ctx, ph); err != nil {
+			return err
 		}
-		log.Printf("commons: importing %s (progress every 15s)", region.Name)
-		err = cc.Fetch(ctx, region.BBox, func(ph []model.Photo) error {
+		logImported(ph)
+		total += len(ph)
+		progress(false)
+		return nil
+	})
+	progress(true)
+	if err != nil {
+		return err
+	}
+	log.Printf("commons: done. New photos are pending: run the tagger, then `cluster`.")
+	return nil
+}
+
+func ingestFlickr(ctx context.Context, st *store.Store, region model.Region, since string) error {
+	key := os.Getenv("FLICKR_API_KEY")
+	if key == "" {
+		return errors.New("set FLICKR_API_KEY (get one at https://www.flickr.com/services/apps/create/)")
+	}
+	if err := st.Migrate(ctx); err != nil {
+		return err
+	}
+	stateKey := "flickr:" + region.Name + ":uploaded_until"
+	from := time.Date(2004, 1, 1, 0, 0, 0, 0, time.UTC)
+	var err error
+	if since != "" {
+		if from, err = time.Parse("2006-01-02", since); err != nil {
+			return err
+		}
+	} else if v, _ := st.GetState(ctx, stateKey); v != "" {
+		if from, err = time.Parse(time.RFC3339, v); err != nil {
+			return err
+		}
+	}
+	to := time.Now().UTC()
+	log.Printf("flickr: fetching uploads %s → %s", from.Format("2006-01-02"), to.Format("2006-01-02"))
+	total := 0
+	// Walk year by year so progress is saved and an interrupted run resumes.
+	for cur := from; cur.Before(to); {
+		next := cur.AddDate(1, 0, 0)
+		if next.After(to) {
+			next = to
+		}
+		n := 0
+		err := flickr.New(key).Fetch(ctx, region.BBox, cur, next, func(ph []model.Photo) error {
 			if err := st.UpsertPhotos(ctx, ph); err != nil {
 				return err
 			}
 			logImported(ph)
-			total += len(ph)
-			progress(false)
+			n += len(ph)
 			return nil
 		})
-		progress(true)
-		check(err)
-		log.Printf("commons: done. New photos are pending: run the tagger, then `cluster`.")
-	case "ingest-flickr":
-		key := os.Getenv("FLICKR_API_KEY")
-		if key == "" {
-			log.Fatal("set FLICKR_API_KEY (get one at https://www.flickr.com/services/apps/create/)")
+		if err != nil {
+			return err
 		}
-		check(st.Migrate(ctx))
-		stateKey := "flickr:" + region.Name + ":uploaded_until"
-		from := time.Date(2004, 1, 1, 0, 0, 0, 0, time.UTC)
-		if *since != "" {
-			from, err = time.Parse("2006-01-02", *since)
-			check(err)
-		} else if v, _ := st.GetState(ctx, stateKey); v != "" {
-			from, err = time.Parse(time.RFC3339, v)
-			check(err)
+		total += n
+		log.Printf("flickr: %s: %d photos", cur.Format("2006"), n)
+		if err := st.SetState(ctx, stateKey, next.Format(time.RFC3339)); err != nil {
+			return err
 		}
-		to := time.Now().UTC()
-		log.Printf("flickr: fetching uploads %s → %s", from.Format("2006-01-02"), to.Format("2006-01-02"))
-		total := 0
-		// Walk year by year so progress is saved and an interrupted run resumes.
-		for cur := from; cur.Before(to); {
-			next := cur.AddDate(1, 0, 0)
-			if next.After(to) {
-				next = to
-			}
-			n := 0
-			err := flickr.New(key).Fetch(ctx, region.BBox, cur, next, func(ph []model.Photo) error {
-				if err := st.UpsertPhotos(ctx, ph); err != nil {
-					return err
-				}
-				logImported(ph)
-				n += len(ph)
-				return nil
-			})
-			check(err)
-			total += n
-			log.Printf("flickr: %s: %d photos", cur.Format("2006"), n)
-			check(st.SetState(ctx, stateKey, next.Format(time.RFC3339)))
-			cur = next
-		}
-		log.Printf("flickr: done, %d photos", total)
-	case "cluster":
-		start := time.Now()
-		sum, err := spots.Build(ctx, st, region, cluster.DefaultParams)
-		check(err)
-		log.Printf("cluster: %d photos → %d photographer-locations → %d spots (%d photos in spots) in %s",
-			sum.Photos, sum.PhotographerPoints, sum.Spots, sum.PhotosInSpots, time.Since(start).Round(time.Millisecond))
-	case "serve":
-		loc, err := time.LoadLocation(region.TimeZone)
-		check(err)
-		srv := &http.Server{Addr: *addr, Handler: (&api.Server{Store: st, Location: loc}).Handler()}
-		go func() {
-			<-ctx.Done()
-			srv.Shutdown(context.Background())
-		}()
-		log.Printf("serving on http://localhost%s", *addr)
-		if err := srv.ListenAndServe(); err != http.ErrServerClosed {
-			log.Fatal(err)
-		}
-	default:
-		usage()
+		cur = next
 	}
+	log.Printf("flickr: done, %d photos", total)
+	return nil
+}
+
+func serve(ctx context.Context, st *store.Store, region model.Region, addr string) error {
+	loc, err := time.LoadLocation(region.TimeZone)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Addr: addr, Handler: (&api.Server{Store: st, Location: loc}).Handler()}
+	shutdown := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		shutdown <- srv.Shutdown(sctx)
+	}()
+	log.Printf("serving on http://localhost%s", addr)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	// Wait for in-flight requests to finish before the database pool closes.
+	if err := <-shutdown; err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	return nil
 }
 
 // logImported writes one line per photo. New photos wait for the tagger
@@ -186,19 +248,8 @@ func logImported(photos []model.Photo) {
 	}
 }
 
-func check(err error) {
-	if err != nil {
-		log.Fatal(err)
-	}
-}
-
 func regionNames() []string {
-	var out []string
-	for k := range model.Regions {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(model.Regions))
 }
 
 func usage() {

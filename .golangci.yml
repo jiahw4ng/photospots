@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose      # HTTP response bodies from the Commons/Flickr clients
+    - errorlint      # errors.Is/As instead of == and type switches on wrapped errors
+    - gocritic
+    - misspell
+    - noctx          # HTTP requests and DB calls without a context
+    - rowserrcheck   # rows.Err() checked after iterating
+    - sqlclosecheck  # rows closed
+    - unconvert
+  exclusions:
+    presets:
+      - std-error-handling   # unchecked Close/Flush/Print and similar
+    rules:
+      - path: _test\.go
+        linters: [errcheck, noctx]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [photospots]

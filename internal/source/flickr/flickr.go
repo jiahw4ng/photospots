@@ -159,7 +159,10 @@ func (c *Client) search(ctx context.Context, box model.BBox, from, to time.Time,
 		err = json.NewDecoder(resp.Body).Decode(&res)
 		resp.Body.Close()
 		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || err != nil {
-			lastErr = fmt.Errorf("flickr: HTTP %d: %v", resp.StatusCode, err)
+			lastErr = fmt.Errorf("flickr: HTTP %d", resp.StatusCode)
+			if err != nil {
+				lastErr = fmt.Errorf("flickr: HTTP %d: %w", resp.StatusCode, err)
+			}
 			continue
 		}
 		if res.Stat != "ok" {

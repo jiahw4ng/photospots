@@ -2,37 +2,22 @@
 package api
 
 import (
-	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/sixdouglas/suncalc"
-
-	"photospots/internal/store"
 )
-
-//go:embed web
-var webFS embed.FS
-
-type Server struct {
-	Store    *store.Store
-	Location *time.Location // time zone for sun times
-}
 
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Compress(5))
@@ -57,36 +42,6 @@ func (s *Server) Handler() http.Handler {
 	return r
 }
 
-type Spot struct {
-	ID                int      `json:"id"`
-	Lat               float64  `json:"lat"`
-	Lon               float64  `json:"lon"`
-	RadiusM           float32  `json:"radius_m"`
-	PhotoCount        int      `json:"photo_count"`
-	PhotographerCount int      `json:"photographer_count"`
-	Score             float32  `json:"score"`
-	Label             string   `json:"label"`
-	CoverThumb        string   `json:"cover_thumb"`
-	HourHistogram     []int32  `json:"hour_histogram"`
-	MonthHistogram    []int32  `json:"month_histogram"`
-	Genres            []string `json:"genres"` // slugs, most common first
-	DistanceM         *float64 `json:"distance_m,omitempty"`
-}
-
-// A spot "has" a genre when at least this share of its photographers shot it.
-const genreShare = 0.25
-
-// Spots where at least this share of photographers shot a hidden-by-default
-// genre (transport) are left out unless that genre is asked for.
-const hiddenShare = 0.5
-
-const genreShareSQL = "0.25" // same as genreShare, for use inside SQL constants
-
-const spotCols = `s.id, ST_Y(s.geom), ST_X(s.geom), s.radius_m, s.photo_count, s.photographer_count,
-	s.score, s.label, s.cover_thumb, s.hour_histogram, s.month_histogram,
-	ARRAY(SELECT g.slug FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
-	      WHERE sg.spot_id = s.id AND sg.share >= ` + genreShareSQL + ` ORDER BY sg.share DESC)`
-
 // genreFilter restricts to spots with the genre in parameter $n (empty: any),
 // and hides spots dominated by a hidden-by-default genre unless that genre
 // is the one asked for or parameter $n+1 (include_hidden) is true.
@@ -99,8 +54,8 @@ func genreFilter(n int) string {
 	                               AND sg.share >= %[4]v))`, n, n+1, genreShare, hiddenShare)
 }
 
-func scanSpot(r pgx.Row, withDist bool) (Spot, error) {
-	var sp Spot
+func scanSpot(r pgx.Row, withDist bool) (SpotView, error) {
+	var sp SpotView
 	dest := []any{&sp.ID, &sp.Lat, &sp.Lon, &sp.RadiusM, &sp.PhotoCount, &sp.PhotographerCount,
 		&sp.Score, &sp.Label, &sp.CoverThumb, &sp.HourHistogram, &sp.MonthHistogram, &sp.Genres}
 	if withDist {
@@ -155,24 +110,12 @@ func (s *Server) listSpots(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	spots, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Spot, error) { return scanSpot(r, withDist) })
+	spots, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (SpotView, error) { return scanSpot(r, withDist) })
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	writeJSON(w, map[string]any{"spots": spots})
-}
-
-type Photo struct {
-	Title        string     `json:"title"`
-	Photographer string     `json:"photographer"`
-	ThumbURL     string     `json:"thumb_url"`
-	PageURL      string     `json:"page_url"`
-	License      string     `json:"license"`
-	Source       string     `json:"source"`
-	TakenLocal   *time.Time `json:"taken_local,omitempty"`
-	Quality      *float32   `json:"quality"`
-	Genres       []string   `json:"genres"`
 }
 
 func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
@@ -205,8 +148,8 @@ func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	photos, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Photo, error) {
-		var p Photo
+	photos, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (PhotoView, error) {
+		var p PhotoView
 		err := r.Scan(&p.Title, &p.Photographer, &p.ThumbURL, &p.PageURL, &p.License, &p.Source, &p.TakenLocal,
 			&p.Quality, &p.Genres)
 		return p, err
@@ -222,13 +165,6 @@ func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-type Genre struct {
-	Slug            string `json:"slug"`
-	Name            string `json:"name"`
-	HiddenByDefault bool   `json:"hidden_by_default"`
-	Spots           int    `json:"spots"`
-}
-
 func (s *Server) listGenres(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.Store.DB.Query(r.Context(), `
 		SELECT g.slug, g.name, g.hidden_by_default,
@@ -238,8 +174,8 @@ func (s *Server) listGenres(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	genres, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Genre, error) {
-		var g Genre
+	genres, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (GenreView, error) {
+		var g GenreView
 		err := r.Scan(&g.Slug, &g.Name, &g.HiddenByDefault, &g.Spots)
 		return g, err
 	})
@@ -270,75 +206,20 @@ func (s *Server) sun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, sunTimes(day, lat, lon))
 }
 
-type Window struct {
-	Start time.Time `json:"start"`
-	End   time.Time `json:"end"`
-}
-
-type SunDay struct {
-	Date          string    `json:"date"`
-	Sunrise       time.Time `json:"sunrise"`
-	Sunset        time.Time `json:"sunset"`
-	MorningBlue   Window    `json:"morning_blue_hour"`
-	MorningGolden Window    `json:"morning_golden_hour"`
-	EveningGolden Window    `json:"evening_golden_hour"`
-	EveningBlue   Window    `json:"evening_blue_hour"`
-}
-
 // sunTimes uses suncalc's angles: golden hour while the sun is below 6°,
 // blue hour approximated as civil twilight (sun between 0° and -6°).
-func sunTimes(day time.Time, lat, lon float64) SunDay {
+func sunTimes(day time.Time, lat, lon float64) SunDayView {
 	// suncalc keys the computation off the instant passed in; use local noon.
 	noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location())
 	t := suncalc.GetTimes(noon, lat, lon)
 	at := func(n suncalc.DayTimeName) time.Time { return t[n].Value.In(day.Location()) }
-	return SunDay{
+	return SunDayView{
 		Date:          noon.Format("2006-01-02"),
 		Sunrise:       at(suncalc.Sunrise),
 		Sunset:        at(suncalc.Sunset),
-		MorningBlue:   Window{at(suncalc.Dawn), at(suncalc.Sunrise)},
-		MorningGolden: Window{at(suncalc.Sunrise), at(suncalc.GoldenHourEnd)},
-		EveningGolden: Window{at(suncalc.GoldenHour), at(suncalc.Sunset)},
-		EveningBlue:   Window{at(suncalc.Sunset), at(suncalc.Dusk)},
+		MorningBlue:   TimeWindowView{at(suncalc.Dawn), at(suncalc.Sunrise)},
+		MorningGolden: TimeWindowView{at(suncalc.Sunrise), at(suncalc.GoldenHourEnd)},
+		EveningGolden: TimeWindowView{at(suncalc.GoldenHour), at(suncalc.Sunset)},
+		EveningBlue:   TimeWindowView{at(suncalc.Sunset), at(suncalc.Dusk)},
 	}
-}
-
-func parseFloats(s string, n int) ([]float64, bool) {
-	parts := strings.Split(s, ",")
-	if len(parts) != n {
-		return nil, false
-	}
-	out := make([]float64, n)
-	for i, p := range parts {
-		f, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
-		if err != nil {
-			return nil, false
-		}
-		out[i] = f
-	}
-	return out, true
-}
-
-func clampInt(s string, def, lo, hi int) int {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return def
-	}
-	return max(lo, min(hi, n))
-}
-
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
-}
-
-func httpError(w http.ResponseWriter, code int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
-}
-
-func serverError(w http.ResponseWriter, err error) {
-	log.Printf("api: %v", err)
-	httpError(w, http.StatusInternalServerError, "internal error")
 }

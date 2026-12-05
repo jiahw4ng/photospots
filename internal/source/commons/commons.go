@@ -8,6 +8,7 @@ package commons
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -115,7 +116,8 @@ type apiError struct{ Code, Info string }
 func (e *apiError) Error() string { return "commons: " + e.Code + ": " + e.Info }
 
 func apiErrCode(err error) string {
-	if e, ok := err.(*apiError); ok {
+	var e *apiError
+	if errors.As(err, &e) {
 		return e.Code
 	}
 	return ""
@@ -172,7 +174,10 @@ func (c *Client) get(ctx context.Context, params url.Values, out any) error {
 		err = json.NewDecoder(resp.Body).Decode(&raw)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK || err != nil {
-			lastErr = fmt.Errorf("commons: HTTP %d: %v", resp.StatusCode, err)
+			lastErr = fmt.Errorf("commons: HTTP %d", resp.StatusCode)
+			if err != nil {
+				lastErr = fmt.Errorf("commons: HTTP %d: %w", resp.StatusCode, err)
+			}
 			continue
 		}
 		if err := json.Unmarshal(raw, &env); err == nil && env.Error != nil {
