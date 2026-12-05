@@ -49,6 +49,24 @@ tools: ## Install golangci-lint at the pinned version
 clean: ## Remove build output
 	rm -rf bin
 
+## --- Frontend (web/) ---
+
+.PHONY: web-install
+web-install: ## Install frontend dependencies
+	cd web && npm install
+
+.PHONY: web-dev
+web-dev: ## Run the React dev server on :5173 (needs the Go server on :8080)
+	cd web && npm run dev
+
+.PHONY: web-build
+web-build: ## Type-check and build the frontend into web/dist
+	cd web && npm run build
+
+.PHONY: web-lint
+web-lint: ## Lint the frontend
+	cd web && npm run lint
+
 ## --- Docker ---
 
 .PHONY: up
