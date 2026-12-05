@@ -43,6 +43,11 @@
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .grid a { display: block; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: var(--line); }
   .grid img { width: 100%; height: 100%; object-fit: cover; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chips span { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--accent-soft); color: var(--fg); }
+  .grid a { position: relative; }
+  .grid .q { position: absolute; right: 3px; bottom: 3px; font-size: 10px; padding: 0 4px; border-radius: 3px;
+             background: rgba(0,0,0,.6); color: #fff; }
   .credit { font-size: 11px; color: var(--muted); margin-top: 6px; }
   @media (max-width: 760px) {
     #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
@@ -66,6 +71,10 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const layer = L.layerGroup().addTo(map);
 let spots = [];
 let minPhotographers = 3;
+let genre = '';
+let genres = [];
+const genreName = slug => (genres.find(g => g.slug === slug) || { name: slug }).name;
+fetch('/api/genres').then(r => r.json()).then(d => { genres = d.genres || []; if (!panel.dataset.spot) showList(); });
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtTime = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -74,7 +83,7 @@ const label = s => s.label || `Spot #${s.id}`;
 async function loadSpots() {
   const b = map.getBounds();
   const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(n => n.toFixed(5)).join(',');
-  const res = await fetch(`/api/spots?bbox=${bbox}&limit=400&min_photographers=${minPhotographers}`);
+  const res = await fetch(`/api/spots?bbox=${bbox}&limit=400&min_photographers=${minPhotographers}&genre=${encodeURIComponent(genre)}`);
   spots = (await res.json()).spots || [];
   layer.clearLayers();
   const maxScore = Math.max(1, ...spots.map(s => s.score));
@@ -99,21 +108,33 @@ function showList() {
       <label>Min photographers
         <select id="minp">${[2,3,5,10,20].map(n => `<option ${n===minPhotographers?'selected':''}>${n}</option>`).join('')}</select>
       </label>
+      <label>Genre
+        <select id="genre"><option value="">All</option>${genres.map(g =>
+          `<option value="${esc(g.slug)}" ${g.slug===genre?'selected':''}>${esc(g.name)} (${g.spots})</option>`).join('')}</select>
+      </label>
     </div>
+    ${genre === '' && genres.some(g => g.hidden_by_default) ? `<div class="muted">Spots that are mostly ${
+      genres.filter(g => g.hidden_by_default).map(g => esc(g.name.toLowerCase())).join(', ')} are hidden; pick that genre to see them.</div>` : ''}
     <div class="muted">${spots.length} spots</div>
     ${spots.slice(0, 60).map(s => `
       <div class="list-item" data-id="${s.id}">
         <img src="${esc(s.cover_thumb)}" alt="" loading="lazy">
         <div><div class="t">${esc(label(s))}</div>
-          <div class="muted">${s.photographer_count} photographers · ${s.photo_count} photos</div></div>
+          <div class="muted">${s.photographer_count} photographers · ${s.photo_count} photos</div>
+          ${chips(s.genres)}</div>
       </div>`).join('')}`;
   panel.querySelectorAll('.list-item').forEach(el => el.onclick = () => showSpot(+el.dataset.id));
   panel.querySelector('#minp').onchange = e => { minPhotographers = +e.target.value; loadSpots(); };
+  panel.querySelector('#genre').onchange = e => { genre = e.target.value; loadSpots(); };
   panel.querySelector('#near').onclick = () => {
     navigator.geolocation?.getCurrentPosition(
       p => map.setView([p.coords.latitude, p.coords.longitude], 15),
       () => alert('Could not get your location.'));
   };
+}
+
+function chips(slugs) {
+  return (slugs && slugs.length) ? `<div class="chips">${slugs.slice(0, 4).map(g => `<span>${esc(genreName(g))}</span>`).join('')}</div>` : '';
 }
 
 function histogram(values, labels, peakCount = 2) {
@@ -140,6 +161,7 @@ async function showSpot(id) {
     <h2 style="margin-top:12px">${esc(label(s))}</h2>
     <div class="muted">${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} ·
       <a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}" target="_blank" rel="noopener">Open in Maps</a></div>
+    ${chips(s.genres)}
     <div class="stats">
       <div><b>${s.photographer_count}</b><span class="muted">photographers</span></div>
       <div><b>${s.photo_count}</b><span class="muted">photos</span></div>
@@ -158,10 +180,12 @@ async function showSpot(id) {
       <span class="muted">Golden hour</span><span>${fmtTime(sun.evening_golden_hour.start)}–${fmtTime(sun.evening_golden_hour.end)}</span>
       <span class="muted">Blue hour</span><span>${fmtTime(sun.evening_blue_hour.start)}–${fmtTime(sun.evening_blue_hour.end)}</span>
     </div>
-    <h3>Photos (one per photographer)</h3>
+    <h3>Best photos (one per photographer)</h3>
     <div class="grid">${photos.map(p => `
-      <a href="${esc(p.page_url)}" target="_blank" rel="noopener" title="${esc(p.title)} — ${esc(p.photographer)} (${esc(p.license)})">
-        <img src="${esc(p.thumb_url)}" alt="${esc(p.title)}" loading="lazy"></a>`).join('')}</div>
+      <a href="${esc(p.page_url)}" target="_blank" rel="noopener"
+         title="${esc(p.title)} — ${esc(p.photographer)} (${esc(p.license)})${p.quality != null ? `\nQuality ${p.quality.toFixed(1)}/10` : ''}${p.genres && p.genres.length ? `\n${p.genres.map(genreName).join(', ')}` : ''}">
+        <img src="${esc(p.thumb_url)}" alt="${esc(p.title)}" loading="lazy">
+        ${p.quality != null ? `<span class="q">${p.quality.toFixed(1)}</span>` : ''}</a>`).join('')}</div>
     <div class="credit">Photos from Wikimedia Commons and Flickr, © their photographers. Click a photo for its licence and source.</div>`;
   panel.querySelector('#back').onclick = showList;
 }

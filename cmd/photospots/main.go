@@ -100,13 +100,17 @@ func main() {
 		}
 		log.Printf("commons: importing %s (progress every 15s)", region.Name)
 		err = cc.Fetch(ctx, region.BBox, func(ph []model.Photo) error {
+			if err := st.UpsertPhotos(ctx, ph); err != nil {
+				return err
+			}
+			logImported(ph)
 			total += len(ph)
 			progress(false)
-			return st.UpsertPhotos(ctx, ph)
+			return nil
 		})
 		progress(true)
 		check(err)
-		log.Printf("commons: done. Run `cluster` next.")
+		log.Printf("commons: done. New photos are pending: run the tagger, then `cluster`.")
 	case "ingest-flickr":
 		key := os.Getenv("FLICKR_API_KEY")
 		if key == "" {
@@ -133,8 +137,12 @@ func main() {
 			}
 			n := 0
 			err := flickr.New(key).Fetch(ctx, region.BBox, cur, next, func(ph []model.Photo) error {
+				if err := st.UpsertPhotos(ctx, ph); err != nil {
+					return err
+				}
+				logImported(ph)
 				n += len(ph)
-				return st.UpsertPhotos(ctx, ph)
+				return nil
 			})
 			check(err)
 			total += n
@@ -163,6 +171,18 @@ func main() {
 		}
 	default:
 		usage()
+	}
+}
+
+// logImported writes one line per photo. New photos wait for the tagger
+// (status pending) before they can appear on the map.
+func logImported(photos []model.Photo) {
+	for _, p := range photos {
+		title := p.Title
+		if len(title) > 60 {
+			title = title[:60] + "…"
+		}
+		log.Printf("%s/%s imported %q by %s at %.5f,%.5f", p.Source, p.SourceID, title, p.Photographer, p.Lat, p.Lon)
 	}
 }
 

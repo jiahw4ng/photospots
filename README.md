@@ -8,8 +8,9 @@ and today's golden and blue hours.
 ## How it works
 
 ```
-ingest-commons / ingest-flickr  ->  photos table (PostGIS)
-cluster                         ->  spots table (rebuilt each run)
+ingest-commons / ingest-flickr  ->  photos table, status 'pending'
+tagger (Python + CLIP)          ->  'ok' or 'rejected', quality score, genre scores, CLIP embedding
+cluster                         ->  spots + spot genres from 'ok' photos (rebuilt each run)
 serve                           ->  JSON API + map page; reads only the database
 ```
 
@@ -19,6 +20,12 @@ serve                           ->  JSON API + map page; reads only the database
 - **Clustering** is DBSCAN (`internal/cluster`) with one change: clusters
   wider than 200 m are re-clustered with half the radius. This stops busy
   areas like Marina Bay from chaining into one blob.
+- **Tagging** (`tagger/`) downloads each thumbnail once, runs CLIP, and stores
+  only numbers: a quality score (LAION aesthetic predictor, about 1-10), a
+  0-1 score for every genre, and the CLIP embedding. Non-photos (maps,
+  screenshots, documents) are marked `rejected` and never shown; the row is
+  kept so they are not downloaded again. Galleries and cover photos are
+  ordered by quality. Spots mostly of transport are hidden unless asked for.
 - **No external API calls per request.** Ingests run on a schedule; sun
   times are computed locally.
 
@@ -27,27 +34,73 @@ serve                           ->  JSON API + map page; reads only the database
 ```bash
 docker compose up -d --build                        # database + web server
 docker compose run --rm app ingest-commons          # import Singapore photos (slow-ish, polite pace)
+docker compose run --rm tagger                      # CLIP: reject non-photos, quality, genres
 docker compose run --rm app cluster                 # build spots
 ```
 
-Open http://localhost:8080. Re-run `cluster` after each import.
+Open http://localhost:8080. After each import, run the tagger and then `cluster`:
+new photos stay hidden until they are tagged.
 
 `ingest-commons` saves progress as it goes. If it stops (Ctrl-C, network error), run it
 again and it skips areas already finished. Use `-fresh` to start over and pick up new uploads.
 For Flickr, put `FLICKR_API_KEY=...` in a `.env` file next to `docker-compose.yml`,
 then `docker compose run --rm app ingest-flickr`.
 
-## Run it without Docker
+## Tagging
 
-Needs Go 1.25+ and PostgreSQL with PostGIS.
+`docker compose run --rm tagger` tags every pending photo and exits. The first
+run downloads the models (about 600 MB) into a Docker volume. Each photo gets
+three log lines, and progress with an ETA is logged after each batch:
+
+```
+05:20:17 INFO  commons/123 downloaded 48 KB in 0.31s  'Lau Pa Sat aerial view'
+05:20:17 INFO  commons/123 processed in 0.05s
+05:20:17 INFO  commons/123 OK quality 5.2/10 genres: architecture 0.91, cityscape 0.78
+05:20:18 INFO  commons/456 REJECTED (not-a-photo 0.94) quality 2.1
+05:20:18 INFO  -- batch done: this run 32 photos (30 ok, 2 rejected, 0 failed) | 3.1 photos/s | 4120 still pending, ETA 22m08s
+```
+
+Useful options (put them after `tagger`):
+
+| Option | What it does |
+|---|---|
+| `--limit 50` | Stop after 50 photos, for trying it out |
+| `--log-file /logs/tagger.log` | Also write the log to `./logs/tagger.log` on your machine |
+| `--delay 0.5` | Seconds between thumbnail downloads (default 0.25) |
+| `--rescore` | Re-apply genre prompts and thresholds from the database. No downloads; seconds, not hours |
+| `--retry-errors` | Retry photos whose thumbnail failed to download 3 times |
+
+Ctrl-C is safe: finished batches are saved and the next run continues.
+
+### Tuning genres
+
+Genres, their prompts and thresholds live in the `genres` table. Change them
+with SQL, then run `--rescore` and `cluster`. For example, to make the
+"not a photo" filter stricter, or to see a photo's scores:
 
 ```bash
-createdb photospots && psql photospots -c 'CREATE EXTENSION postgis'
+docker compose exec db psql -U spots -d photospots -c "UPDATE genres SET threshold = 0.95 WHERE slug = 'not-a-photo'"
+docker compose run --rm tagger --rescore && docker compose run --rm app cluster
+
+docker compose exec db psql -U spots -d photospots -c "SELECT g.slug, round(pg.score::numeric, 2) FROM photo_genres pg JOIN genres g ON g.id = pg.genre_id WHERE pg.source = 'commons' AND pg.source_id = '123' ORDER BY pg.score DESC"
+```
+
+A photo has a genre when its score is at least the threshold (default 0.7).
+A spot has a genre when at least 25% of its photographers shot it.
+
+## Run it without Docker
+
+Needs Go 1.25+, PostgreSQL with PostGIS and pgvector, and Python 3.10+ for the tagger.
+
+```bash
+createdb photospots && psql photospots -c 'CREATE EXTENSION postgis' -c 'CREATE EXTENSION vector'
 export DATABASE_URL=postgres://localhost/photospots   # default: postgres://spots:spots@localhost:5432/photospots
 go build -o bin/photospots ./cmd/photospots
 
 bin/photospots ingest-commons           # Singapore, no key needed
 FLICKR_API_KEY=... bin/photospots ingest-flickr
+python tagger/tagger.py                 # needs: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+                                        #        pip install -r tagger/requirements.txt
 bin/photospots cluster
 bin/photospots serve                    # http://localhost:8080
 ```
@@ -62,20 +115,23 @@ fetches new uploads. Get a key at https://www.flickr.com/services/apps/create/
 |---|---|
 | `GET /api/spots?bbox=minLon,minLat,maxLon,maxLat` | Spots in a map view, best first |
 | `GET /api/spots?lat=&lon=&radius_km=5` | Spots near a point, with distance |
-| `GET /api/spots/{id}` | One spot, up to 24 photos (one per photographer), today's sun times |
+| `GET /api/spots/{id}` | One spot, its 24 best photos (one per photographer, by quality), today's sun times |
+| `GET /api/genres` | Genres with how many spots have each |
 | `GET /api/sun?lat=&lon=&date=YYYY-MM-DD` | Golden and blue hours |
 
-All list endpoints take `min_photographers` (default 3) and `limit`.
+All list endpoints take `min_photographers` (default 3), `limit`, `genre=<slug>`
+and `include_hidden=1` (show spots that are mostly transport).
 
 ## Attribution
 
 Every photo links to its source page with photographer and licence. Images
 are loaded from Wikimedia's and Flickr's servers, not re-hosted.
 
-## Trying CLIP tagging
+## Trying CLIP on single images
 
-`tools/clip_test.py` tags a few images with genres (landscape, street,
-transport, ...) so you can judge CLIP before it goes into the pipeline.
+`tools/clip_test.py` tags a few images without touching the database. Note it
+uses competing genre scores and LAION's CLIP weights; the real tagger scores
+genres independently and uses OpenAI's weights (needed for the quality model).
 
 ```bash
 python3 -m venv .venv

@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -31,6 +32,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/spots", s.listSpots)
 	mux.HandleFunc("GET /api/spots/{id}", s.getSpot)
 	mux.HandleFunc("GET /api/sun", s.sun)
+	mux.HandleFunc("GET /api/genres", s.listGenres)
 	static, _ := fs.Sub(webFS, "web")
 	mux.Handle("GET /", http.FileServerFS(static))
 	return mux
@@ -48,16 +50,40 @@ type Spot struct {
 	CoverThumb        string   `json:"cover_thumb"`
 	HourHistogram     []int32  `json:"hour_histogram"`
 	MonthHistogram    []int32  `json:"month_histogram"`
+	Genres            []string `json:"genres"` // slugs, most common first
 	DistanceM         *float64 `json:"distance_m,omitempty"`
 }
 
+// A spot "has" a genre when at least this share of its photographers shot it.
+const genreShare = 0.25
+
+// Spots where at least this share of photographers shot a hidden-by-default
+// genre (transport) are left out unless that genre is asked for.
+const hiddenShare = 0.5
+
+const genreShareSQL = "0.25" // same as genreShare, for use inside SQL constants
+
 const spotCols = `s.id, ST_Y(s.geom), ST_X(s.geom), s.radius_m, s.photo_count, s.photographer_count,
-	s.score, s.label, s.cover_thumb, s.hour_histogram, s.month_histogram`
+	s.score, s.label, s.cover_thumb, s.hour_histogram, s.month_histogram,
+	ARRAY(SELECT g.slug FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
+	      WHERE sg.spot_id = s.id AND sg.share >= ` + genreShareSQL + ` ORDER BY sg.share DESC)`
+
+// genreFilter restricts to spots with the genre in parameter $n (empty: any),
+// and hides spots dominated by a hidden-by-default genre unless that genre
+// is the one asked for or parameter $n+1 (include_hidden) is true.
+func genreFilter(n int) string {
+	return fmt.Sprintf(`
+	  AND ($%[1]d = '' OR EXISTS (SELECT 1 FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
+	                              WHERE sg.spot_id = s.id AND g.slug = $%[1]d AND sg.share >= %[3]v))
+	  AND ($%[2]d OR NOT EXISTS (SELECT 1 FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
+	                             WHERE sg.spot_id = s.id AND g.hidden_by_default AND g.slug <> $%[1]d
+	                               AND sg.share >= %[4]v))`, n, n+1, genreShare, hiddenShare)
+}
 
 func scanSpot(r pgx.Row, withDist bool) (Spot, error) {
 	var sp Spot
 	dest := []any{&sp.ID, &sp.Lat, &sp.Lon, &sp.RadiusM, &sp.PhotoCount, &sp.PhotographerCount,
-		&sp.Score, &sp.Label, &sp.CoverThumb, &sp.HourHistogram, &sp.MonthHistogram}
+		&sp.Score, &sp.Label, &sp.CoverThumb, &sp.HourHistogram, &sp.MonthHistogram, &sp.Genres}
 	if withDist {
 		dest = append(dest, &sp.DistanceM)
 	}
@@ -71,6 +97,8 @@ func (s *Server) listSpots(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := clampInt(q.Get("limit"), 200, 1, 2000)
 	minPhotographers := clampInt(q.Get("min_photographers"), 3, 1, 1000)
+	genre := q.Get("genre")
+	includeHidden := q.Get("include_hidden") == "1" || q.Get("include_hidden") == "true"
 	var rows pgx.Rows
 	var err error
 	withDist := false
@@ -83,8 +111,8 @@ func (s *Server) listSpots(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rows, err = s.Store.DB.Query(r.Context(), `SELECT `+spotCols+` FROM spots s
-			WHERE s.geom && ST_MakeEnvelope($1,$2,$3,$4,4326) AND s.photographer_count >= $5
-			ORDER BY s.score DESC LIMIT $6`, b[0], b[1], b[2], b[3], minPhotographers, limit)
+			WHERE s.geom && ST_MakeEnvelope($1,$2,$3,$4,4326) AND s.photographer_count >= $5`+genreFilter(7)+`
+			ORDER BY s.score DESC LIMIT $6`, b[0], b[1], b[2], b[3], minPhotographers, limit, genre, includeHidden)
 	case q.Get("lat") != "" && q.Get("lon") != "":
 		lat, err1 := strconv.ParseFloat(q.Get("lat"), 64)
 		lon, err2 := strconv.ParseFloat(q.Get("lon"), 64)
@@ -98,8 +126,8 @@ func (s *Server) listSpots(w http.ResponseWriter, r *http.Request) {
 				ST_Distance(s.geom::geography, ST_MakePoint($2,$1)::geography) AS d
 			FROM spots s
 			WHERE ST_DWithin(s.geom::geography, ST_MakePoint($2,$1)::geography, $3)
-			  AND s.photographer_count >= $4
-			ORDER BY s.score DESC LIMIT $5`, lat, lon, radiusM, minPhotographers, limit)
+			  AND s.photographer_count >= $4`+genreFilter(6)+`
+			ORDER BY s.score DESC LIMIT $5`, lat, lon, radiusM, minPhotographers, limit, genre, includeHidden)
 	default:
 		httpError(w, http.StatusBadRequest, "pass bbox, or lat and lon")
 		return
@@ -124,6 +152,8 @@ type Photo struct {
 	License      string     `json:"license"`
 	Source       string     `json:"source"`
 	TakenLocal   *time.Time `json:"taken_local,omitempty"`
+	Quality      *float32   `json:"quality"`
+	Genres       []string   `json:"genres"`
 }
 
 func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
@@ -140,20 +170,26 @@ func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	// One photo per photographer so a single prolific uploader can't fill the gallery.
+	// Best photo per photographer (so one prolific uploader can't fill the
+	// gallery), then best first.
 	rows, err := s.Store.DB.Query(r.Context(), `
-		SELECT title, photographer, thumb_url, page_url, license, source, taken_local FROM (
+		SELECT title, photographer, thumb_url, page_url, license, source, taken_local, quality,
+		       ARRAY(SELECT g.slug FROM photo_genres pg JOIN genres g ON g.id = pg.genre_id
+		             WHERE pg.source = one_each.source AND pg.source_id = one_each.source_id
+		               AND g.kind = 'genre' AND pg.score >= g.threshold ORDER BY pg.score DESC)
+		FROM (
 			SELECT DISTINCT ON (photographer) * FROM photos
-			WHERE spot_id = $1 AND thumb_url <> ''
-			ORDER BY photographer, views DESC NULLS LAST, md5(source_id)
-		) one_each ORDER BY views DESC NULLS LAST, md5(source_id) LIMIT 24`, id)
+			WHERE spot_id = $1 AND status = 'ok' AND thumb_url <> ''
+			ORDER BY photographer, quality DESC NULLS LAST, views DESC NULLS LAST, md5(source_id)
+		) one_each ORDER BY quality DESC NULLS LAST, views DESC NULLS LAST, md5(source_id) LIMIT 24`, id)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	photos, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Photo, error) {
 		var p Photo
-		err := r.Scan(&p.Title, &p.Photographer, &p.ThumbURL, &p.PageURL, &p.License, &p.Source, &p.TakenLocal)
+		err := r.Scan(&p.Title, &p.Photographer, &p.ThumbURL, &p.PageURL, &p.License, &p.Source, &p.TakenLocal,
+			&p.Quality, &p.Genres)
 		return p, err
 	})
 	if err != nil {
@@ -165,6 +201,34 @@ func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
 		"photos": photos,
 		"sun":    sunTimes(time.Now().In(s.Location), sp.Lat, sp.Lon),
 	})
+}
+
+type Genre struct {
+	Slug            string `json:"slug"`
+	Name            string `json:"name"`
+	HiddenByDefault bool   `json:"hidden_by_default"`
+	Spots           int    `json:"spots"`
+}
+
+func (s *Server) listGenres(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.DB.Query(r.Context(), `
+		SELECT g.slug, g.name, g.hidden_by_default,
+		       (SELECT count(*) FROM spot_genres sg WHERE sg.genre_id = g.id AND sg.share >= $1)
+		FROM genres g WHERE g.kind = 'genre' ORDER BY g.sort, g.id`, genreShare)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	genres, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Genre, error) {
+		var g Genre
+		err := r.Scan(&g.Slug, &g.Name, &g.HiddenByDefault, &g.Spots)
+		return g, err
+	})
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"genres": genres})
 }
 
 func (s *Server) sun(w http.ResponseWriter, r *http.Request) {

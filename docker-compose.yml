@@ -1,6 +1,8 @@
 services:
   db:
-    image: postgis/postgis:16-3.4
+    build:
+      context: .
+      dockerfile: db.Dockerfile   # PostGIS + pgvector
     environment:
       POSTGRES_USER: spots
       POSTGRES_PASSWORD: spots
@@ -26,5 +28,19 @@ services:
         condition: service_healthy
     command: ["serve"]
 
+  # Run on demand: docker compose run --rm tagger
+  tagger:
+    build: ./tagger
+    profiles: ["tools"]   # not started by `docker compose up`
+    environment:
+      DATABASE_URL: postgres://spots:spots@db:5432/photospots
+    volumes:
+      - models:/models    # CLIP + aesthetic weights, downloaded once
+      - ./logs:/logs      # for --log-file /logs/tagger.log
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  models:

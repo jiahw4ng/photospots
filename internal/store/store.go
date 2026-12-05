@@ -93,7 +93,7 @@ type LocatedPhoto struct {
 func (s *Store) PhotosIn(ctx context.Context, box model.BBox) ([]LocatedPhoto, error) {
 	rows, err := s.DB.Query(ctx, `
 		SELECT source, source_id, photographer, ST_X(geom), ST_Y(geom) FROM photos
-		WHERE geom && ST_MakeEnvelope($1,$2,$3,$4,4326)`,
+		WHERE geom && ST_MakeEnvelope($1,$2,$3,$4,4326) AND status = 'ok'`,
 		box.MinLon, box.MinLat, box.MaxLon, box.MaxLat)
 	if err != nil {
 		return nil, err

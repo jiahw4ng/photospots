@@ -52,7 +52,20 @@ func TestBuildAgainstDatabase(t *testing.T) {
 	}
 	add("sunset", -30.0, 0.0, 6, 2, 18)       // 6 photographers -> a spot, peak at 18h
 	add("balcony", -29.995, 0.005, 1, 300, 9) // 1 photographer, 300 photos -> not a spot
+	add("untagged", -29.992, 0.0, 6, 2, 12)   // would be a spot, but still pending tagging
 	if err := st.UpsertPhotos(ctx, photos); err != nil {
+		t.Fatal(err)
+	}
+	// Tag everything except the "untagged" group. Two of the six sunset
+	// photographers' photos clear the sunset threshold.
+	if _, err := st.DB.Exec(ctx, `UPDATE photos SET status = 'ok' WHERE source = 'test' AND source_id NOT LIKE 'untagged-%'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(ctx, `
+		INSERT INTO photo_genres (source, source_id, genre_id, score)
+		SELECT p.source, p.source_id, g.id,
+		       CASE WHEN p.photographer IN ('sunset-person-0','sunset-person-1') THEN 0.95 ELSE 0.1 END
+		FROM photos p, genres g WHERE p.source = 'test' AND g.slug = 'sunset'`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -72,5 +85,15 @@ func TestBuildAgainstDatabase(t *testing.T) {
 	}
 	if photographers != 6 || photoCount != 12 || hours[18] != 6 {
 		t.Fatalf("got photographers=%d photos=%d hours[18]=%d, want 6, 12, 6", photographers, photoCount, hours[18])
+	}
+	var share float32
+	err = st.DB.QueryRow(ctx, `SELECT sg.share FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
+		JOIN spots s ON s.id = sg.spot_id
+		WHERE g.slug = 'sunset' AND s.geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`).Scan(&share)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if share < 0.33 || share > 0.34 {
+		t.Fatalf("sunset share = %v, want 2/6", share)
 	}
 }

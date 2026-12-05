@@ -105,8 +105,23 @@ func Build(ctx context.Context, st *store.Store, region model.Region, params clu
 	if _, err := tx.Exec(ctx, statsSQL); err != nil {
 		return sum, fmt.Errorf("compute spot stats: %w", err)
 	}
+	if _, err := tx.Exec(ctx, spotGenresSQL); err != nil {
+		return sum, fmt.Errorf("compute spot genres: %w", err)
+	}
 	return sum, tx.Commit(ctx)
 }
+
+// A spot's share of a genre is the fraction of its photographers with at
+// least one photo scoring above that genre's threshold.
+const spotGenresSQL = `
+INSERT INTO spot_genres (spot_id, genre_id, share)
+SELECT p.spot_id, pg.genre_id, count(DISTINCT p.photographer)::real / s.photographer_count
+FROM photos p
+JOIN photo_genres pg ON pg.source = p.source AND pg.source_id = p.source_id
+JOIN genres g ON g.id = pg.genre_id AND g.kind = 'genre' AND pg.score >= g.threshold
+JOIN spots s ON s.id = p.spot_id
+WHERE p.spot_id IN (SELECT spot_id FROM spot_geo)
+GROUP BY p.spot_id, pg.genre_id, s.photographer_count`
 
 // Histograms count distinct photographers per bucket, not photos, for the
 // same reason clustering does. Score v1: log of distinct photographers,
@@ -141,6 +156,6 @@ LEFT JOIN LATERAL (
     SELECT p.thumb_url AS cover,
            trim(regexp_replace(p.title, '\s*(\(\d+\)|- panoramio|\.\w{3,4})\s*$', '', 'i')) AS label
     FROM photos p WHERE p.spot_id = g.spot_id AND p.thumb_url <> ''
-    ORDER BY p.views DESC NULLS LAST, md5(p.source_id)
+    ORDER BY p.quality DESC NULLS LAST, p.views DESC NULLS LAST, md5(p.source_id)
     LIMIT 1
 ) c ON true`

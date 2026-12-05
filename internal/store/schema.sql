@@ -43,3 +43,76 @@ CREATE TABLE IF NOT EXISTS ingest_state (
     key   text PRIMARY KEY,
     value text NOT NULL
 );
+
+-- ---------------------------------------------------------------------------
+-- CLIP tagging (see tagger/). Photos start 'pending'; the tagger marks them
+-- 'ok' or 'rejected' (not a photo, or the image is gone). 'error' means the
+-- thumbnail could not be fetched after several attempts. Only 'ok' photos are
+-- clustered or shown. Rejected rows are kept so they are never re-downloaded.
+CREATE EXTENSION IF NOT EXISTS vector;
+
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS status        text NOT NULL DEFAULT 'pending';
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS reject_reason text;
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS quality       real;          -- LAION aesthetic score, roughly 1-10
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS embedding     vector(512);   -- CLIP ViT-B/32 image embedding, unit length
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS tagged_at     timestamptz;
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS tag_attempts  integer NOT NULL DEFAULT 0;
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS tag_error     text;
+CREATE INDEX IF NOT EXISTS photos_pending_idx ON photos (fetched_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS photos_status_idx  ON photos (status);
+
+-- kind 'genre'  : a filter users can pick; a photo has it when score >= threshold.
+-- kind 'reject' : a photo scoring >= threshold is rejected (never shown).
+-- hidden_by_default: spots dominated by this genre are hidden unless asked for.
+-- Edit prompts or thresholds here, then run `tagger --rescore` (no downloads).
+CREATE TABLE IF NOT EXISTS genres (
+    id                serial PRIMARY KEY,
+    slug              text UNIQUE NOT NULL,
+    name              text NOT NULL,
+    kind              text NOT NULL DEFAULT 'genre' CHECK (kind IN ('genre', 'reject')),
+    prompts           text[] NOT NULL,
+    threshold         real NOT NULL DEFAULT 0.7,
+    hidden_by_default boolean NOT NULL DEFAULT false,
+    sort              integer NOT NULL DEFAULT 0
+);
+
+-- One row per photo per genre, including low scores, so thresholds can be
+-- changed later without re-running CLIP.
+CREATE TABLE IF NOT EXISTS photo_genres (
+    source    text    NOT NULL,
+    source_id text    NOT NULL,
+    genre_id  integer NOT NULL REFERENCES genres (id) ON DELETE CASCADE,
+    score     real    NOT NULL,
+    PRIMARY KEY (source, source_id, genre_id),
+    FOREIGN KEY (source, source_id) REFERENCES photos (source, source_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS photo_genres_genre_idx ON photo_genres (genre_id, score);
+
+-- Share of a spot's photographers with at least one photo in each genre.
+-- Rebuilt by `photospots cluster`.
+CREATE TABLE IF NOT EXISTS spot_genres (
+    spot_id  integer NOT NULL REFERENCES spots (id) ON DELETE CASCADE,
+    genre_id integer NOT NULL REFERENCES genres (id) ON DELETE CASCADE,
+    share    real    NOT NULL,
+    PRIMARY KEY (spot_id, genre_id)
+);
+
+-- Starting genres. ON CONFLICT DO NOTHING keeps any edits you make later.
+INSERT INTO genres (slug, name, kind, prompts, threshold, hidden_by_default, sort) VALUES
+ ('landscape',   'Landscape',            'genre',  '{"a landscape photo","a scenic view of nature"}', 0.7, false, 10),
+ ('cityscape',   'Cityscape / skyline',  'genre',  '{"a city skyline","a cityscape photo","an aerial view of a city"}', 0.7, false, 20),
+ ('architecture','Architecture',         'genre',  '{"a photo of a building","architecture photography","a historic building"}', 0.7, false, 30),
+ ('street',      'Street',               'genre',  '{"street photography","people walking on a city street"}', 0.7, false, 40),
+ ('night',       'Night',                'genre',  '{"a photo taken at night","city lights at night"}', 0.7, false, 50),
+ ('sunset',      'Sunset / sunrise',     'genre',  '{"a sunset","a sunrise over the horizon","golden hour light"}', 0.7, false, 60),
+ ('nature',      'Nature / parks',       'genre',  '{"a forest","a park with trees","a nature trail"}', 0.7, false, 70),
+ ('water',       'Water / beach',        'genre',  '{"a beach","a river","a lake or reservoir","the sea"}', 0.7, false, 80),
+ ('wildlife',    'Wildlife / birds',     'genre',  '{"a photo of a bird","a wild animal","wildlife photography"}', 0.7, false, 90),
+ ('macro',       'Flowers / macro',      'genre',  '{"a close-up of a flower","macro photography of an insect"}', 0.7, false, 100),
+ ('public-art',  'Public art / sculpture','genre', '{"a large outdoor sculpture","a public art installation","a street mural","graffiti art on a wall"}', 0.7, false, 110),
+ ('food',        'Food',                 'genre',  '{"a photo of food","a dish on a plate"}', 0.7, false, 120),
+ ('portrait',    'People / portrait',    'genre',  '{"a portrait of a person","a group of people posing"}', 0.7, false, 122),
+ ('interior',    'Interiors',            'genre',  '{"the inside of a building","an indoor room","a shopping mall interior"}', 0.7, false, 124),
+ ('transport',   'Transport',            'genre',  '{"a photo of a public bus","a train at a railway station","a metro train at a platform","an airplane"}', 0.7, true, 130),
+ ('not-a-photo', 'Not a photo',          'reject', '{"a screenshot","a map","a scanned document","a diagram","a logo"}', 0.9, false, 900)
+ON CONFLICT (slug) DO NOTHING;

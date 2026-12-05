@@ -1,0 +1,7 @@
+# torch and torchvision come from the CPU-only index; see Dockerfile.
+open_clip_torch>=2.24
+pillow
+requests
+psycopg[binary]>=3.1
+pgvector>=0.2
+numpy
