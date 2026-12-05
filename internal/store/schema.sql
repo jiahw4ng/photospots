@@ -5,6 +5,22 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 ALTER EXTENSION postgis UPDATE;
 CREATE EXTENSION IF NOT EXISTS vector;
 
+-- Spots are rebuilt from scratch by every `photospots cluster` run.
+CREATE TABLE IF NOT EXISTS spots (
+    id                 integer PRIMARY KEY,
+    geom               geometry(Point, 4326) NOT NULL,
+    radius_m           real    NOT NULL,
+    photo_count        integer NOT NULL,
+    photographer_count integer NOT NULL,
+    score              real    NOT NULL,
+    hour_histogram     integer[] NOT NULL,       -- 24 buckets, local hour
+    month_histogram    integer[] NOT NULL,       -- 12 buckets
+    label              text    NOT NULL DEFAULT '',
+    cover_thumb        text    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS spots_geom_idx ON spots USING gist (geom);
+
+
 -- One row per photo from any source (Wikimedia Commons, Flickr, ...).
 --
 -- CLIP tagging (see tagger/): photos start 'pending'; the tagger marks them
@@ -40,21 +56,6 @@ CREATE INDEX IF NOT EXISTS photos_geom_idx    ON photos USING gist (geom);
 CREATE INDEX IF NOT EXISTS photos_spot_idx    ON photos (spot_id);
 CREATE INDEX IF NOT EXISTS photos_pending_idx ON photos (fetched_at) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS photos_status_idx  ON photos (status);
-
--- Spots are rebuilt from scratch by every `photospots cluster` run.
-CREATE TABLE IF NOT EXISTS spots (
-    id                 integer PRIMARY KEY,
-    geom               geometry(Point, 4326) NOT NULL,
-    radius_m           real    NOT NULL,
-    photo_count        integer NOT NULL,
-    photographer_count integer NOT NULL,
-    score              real    NOT NULL,
-    hour_histogram     integer[] NOT NULL,       -- 24 buckets, local hour
-    month_histogram    integer[] NOT NULL,       -- 12 buckets
-    label              text    NOT NULL DEFAULT '',
-    cover_thumb        text    NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS spots_geom_idx ON spots USING gist (geom);
 
 -- Lets incremental ingests resume from where the last run stopped.
 CREATE TABLE IF NOT EXISTS ingest_state (
@@ -96,6 +97,15 @@ CREATE TABLE IF NOT EXISTS spot_genres (
     genre_id integer NOT NULL REFERENCES genres (id) ON DELETE CASCADE,
     share    real    NOT NULL,
     PRIMARY KEY (spot_id, genre_id)
+);
+
+-- Spot names from Claude (see internal/label), keyed by a hash of what the
+-- model was shown plus the model and prompt version. Spot ids change on every
+-- `cluster` run; this lets an unchanged spot keep its name without a new call.
+CREATE TABLE IF NOT EXISTS spot_label_cache (
+    input_hash text PRIMARY KEY,
+    label      text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- Starting genres. ON CONFLICT DO NOTHING keeps any edits you make later.

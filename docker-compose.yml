@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_URL: postgres://spots:spots@db:5432/photospots
       FLICKR_API_KEY: ${FLICKR_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # `cluster` names spots with Claude Haiku
     ports:
       - "8080:8080"
     depends_on:

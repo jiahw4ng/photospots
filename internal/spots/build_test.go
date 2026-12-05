@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"photospots/internal/cluster"
+	"photospots/internal/label"
 	"photospots/internal/model"
 	"photospots/internal/store"
 )
@@ -32,6 +34,7 @@ func TestBuildAgainstDatabase(t *testing.T) {
 	cleanup := func() {
 		st.DB.Exec(ctx, `DELETE FROM photos WHERE source = 'test'`)
 		st.DB.Exec(ctx, `DELETE FROM spots WHERE geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`)
+		st.DB.Exec(ctx, `DELETE FROM spot_label_cache WHERE input_hash LIKE 'test-%'`)
 	}
 	cleanup()
 	defer cleanup()
@@ -96,4 +99,40 @@ func TestBuildAgainstDatabase(t *testing.T) {
 	if share < 0.33 || share > 0.34 {
 		t.Fatalf("sunset share = %v, want 2/6", share)
 	}
+
+	// Naming: the first run asks the namer, a second run reuses the cache.
+	namer := &fakeNamer{}
+	ns, err := Name(ctx, st, region, namer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns != (NameSummary{Spots: 1, Named: 1}) || namer.calls != 1 {
+		t.Fatalf("first naming: %+v, %d calls", ns, namer.calls)
+	}
+	ns, err = Name(ctx, st, region, namer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns != (NameSummary{Spots: 1, Cached: 1}) || namer.calls != 1 {
+		t.Fatalf("second naming: %+v, %d calls, want the cached name and no new call", ns, namer.calls)
+	}
+	var name string
+	if err := st.DB.QueryRow(ctx, `SELECT label FROM spots
+		WHERE geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Test Spot sunset" {
+		t.Fatalf("label = %q", name)
+	}
+}
+
+type fakeNamer struct{ calls int }
+
+func (f *fakeNamer) CacheKey(s label.Spot) string {
+	return "test-" + strings.Join(s.Genres, ",") + fmt.Sprintf("-%.5f,%.5f", s.Lat, s.Lon)
+}
+
+func (f *fakeNamer) Name(_ context.Context, s label.Spot) (string, error) {
+	f.calls++
+	return "Test Spot " + strings.Join(s.Genres, ","), nil
 }

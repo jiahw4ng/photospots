@@ -4,7 +4,7 @@
 //	photospots migrate
 //	photospots ingest-commons [-region singapore] [-fresh]
 //	photospots ingest-flickr  [-region singapore] [-since 2004-01-01]   (needs FLICKR_API_KEY)
-//	photospots cluster        [-region singapore]
+//	photospots cluster        [-region singapore] [-names=false]   (names spots with Claude; needs ANTHROPIC_API_KEY)
 //	photospots serve          [-addr :8080]
 //
 // DATABASE_URL defaults to postgres://spots:spots@localhost:5432/photospots.
@@ -25,6 +25,7 @@ import (
 
 	"photospots/internal/api"
 	"photospots/internal/cluster"
+	"photospots/internal/label"
 	"photospots/internal/model"
 	"photospots/internal/source/commons"
 	"photospots/internal/source/flickr"
@@ -55,6 +56,7 @@ func run(cmd string, args []string) error {
 	regionName := fsFlags.String("region", "singapore", "region to work on")
 	addr := fsFlags.String("addr", ":8080", "listen address (serve)")
 	fresh := fsFlags.Bool("fresh", false, "Commons: ignore saved progress and re-import everything")
+	names := fsFlags.Bool("names", true, "cluster: name spots with Claude Haiku (needs ANTHROPIC_API_KEY); false keeps names from photo titles")
 	since := fsFlags.String("since", "", "Flickr: only photos uploaded after this date (default: resume from last run, else 2004-01-01)")
 	_ = fsFlags.Parse(args) // ExitOnError: bad flags exit here, Parse never returns an error
 
@@ -88,6 +90,9 @@ func run(cmd string, args []string) error {
 	case "ingest-flickr":
 		return ingestFlickr(ctx, st, region, *since)
 	case "cluster":
+		if err := st.Migrate(ctx); err != nil {
+			return err
+		}
 		start := time.Now()
 		sum, err := spots.Build(ctx, st, region, cluster.DefaultParams)
 		if err != nil {
@@ -95,6 +100,9 @@ func run(cmd string, args []string) error {
 		}
 		log.Printf("cluster: %d photos → %d photographer-locations → %d spots (%d photos in spots) in %s",
 			sum.Photos, sum.PhotographerPoints, sum.Spots, sum.PhotosInSpots, time.Since(start).Round(time.Millisecond))
+		if *names {
+			nameSpots(ctx, st, region)
+		}
 		return nil
 	case "serve":
 		return serve(ctx, st, region, *addr)
@@ -210,6 +218,18 @@ func ingestFlickr(ctx context.Context, st *store.Store, region model.Region, sin
 	}
 	log.Printf("flickr: done, %d photos", total)
 	return nil
+}
+
+// nameSpots gives spots readable names with Claude. Spots keep the
+// title-based labels from Build if it fails, so it only logs.
+func nameSpots(ctx context.Context, st *store.Store, region model.Region) {
+	start := time.Now()
+	sum, err := spots.Name(ctx, st, region, label.New())
+	log.Printf("names: %d spots: %d from cache, %d named by Claude, %d kept title-based labels (%s)",
+		sum.Spots, sum.Cached, sum.Named, sum.Failed, time.Since(start).Round(time.Millisecond))
+	if err != nil {
+		log.Printf("names: stopped early, remaining spots keep title-based labels: %v", err)
+	}
 }
 
 func serve(ctx context.Context, st *store.Store, region model.Region, addr string) error {

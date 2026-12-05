@@ -46,6 +46,12 @@ again and it skips areas already finished. Use `-fresh` to start over and pick u
 For Flickr, put `FLICKR_API_KEY=...` in a `.env` file next to `docker-compose.yml`,
 then `docker compose run --rm app ingest-flickr`.
 
+`cluster` names each spot with Claude Haiku from its photos' titles (a bus
+registration or a species name is not a useful spot name). Put
+`ANTHROPIC_API_KEY=...` in the same `.env` file. Names are cached by what the
+model was shown, so re-clustering only asks about spots that changed. Without a
+key, or with `cluster -names=false`, spots are labelled with a photo title.
+
 ## Tagging
 
 `docker compose run --rm tagger` tags every pending photo and exits. The first
