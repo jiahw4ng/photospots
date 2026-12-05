@@ -7,6 +7,8 @@ import (
 	"photospots/internal/store"
 )
 
+// The React app, built by `make web-build` into web/dist (see web/README.md).
+//
 //go:embed web
 var webFS embed.FS
 

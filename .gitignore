@@ -3,3 +3,4 @@ bin/
 .venv/
 __pycache__/
 logs/
+internal/api/web/dist/

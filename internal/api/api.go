@@ -37,9 +37,23 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 
-	static, _ := fs.Sub(webFS, "web")
-	r.Handle("/*", http.FileServerFS(static))
+	r.Handle("/*", frontend())
 	return r
+}
+
+// frontend serves the built React app, or a hint when it hasn't been built
+// (a fresh clone, or `go run` without `make web-build`).
+func frontend() http.Handler {
+	dist, err := fs.Sub(webFS, "web/dist")
+	if err == nil {
+		_, err = fs.Stat(dist, "index.html")
+	}
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "frontend not built: run `make web-build`, then rebuild the server", http.StatusServiceUnavailable)
+		})
+	}
+	return http.FileServerFS(dist)
 }
 
 // genreFilter restricts to spots with the genre in parameter $n (empty: any),

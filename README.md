@@ -115,6 +115,16 @@ bin/photospots serve                    # http://localhost:8080
 fetches new uploads. Get a key at https://www.flickr.com/services/apps/create/
 (non-commercial keys are free; charging money needs a commercial key).
 
+## Frontend
+
+The map is a React app in `web/` (Vite, MUI, TanStack Query, react-leaflet).
+`make build` and the Docker image build it into `internal/api/web/dist`, and
+the Go binary embeds it and serves it at `/` next to the API.
+
+For development, start the API (`make up` or `make serve`), then run
+`make web-dev` and open http://localhost:5173. Vite reloads on every edit and
+forwards `/api` requests to the Go server on :8080.
+
 ## API
 
 | Endpoint | Purpose |

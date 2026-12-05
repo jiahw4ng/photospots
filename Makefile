@@ -11,7 +11,7 @@ help: ## Show this help
 ## --- Go ---
 
 .PHONY: build
-build: ## Build bin/photospots
+build: web-build ## Build the frontend, then bin/photospots (which embeds it)
 	go build -o bin/photospots ./cmd/photospots
 
 .PHONY: serve
@@ -60,7 +60,7 @@ web-dev: ## Run the React dev server on :5173 (needs the Go server on :8080)
 	cd web && npm run dev
 
 .PHONY: web-build
-web-build: ## Type-check and build the frontend into web/dist
+web-build: ## Type-check and build the frontend into internal/api/web/dist
 	cd web && npm run build
 
 .PHONY: web-lint
