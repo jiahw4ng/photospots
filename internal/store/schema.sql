@@ -3,8 +3,14 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 -- Brings an existing database up to the PostGIS version installed in the image
 -- (no-op when already current).
 ALTER EXTENSION postgis UPDATE;
+CREATE EXTENSION IF NOT EXISTS vector;
 
 -- One row per photo from any source (Wikimedia Commons, Flickr, ...).
+--
+-- CLIP tagging (see tagger/): photos start 'pending'; the tagger marks them
+-- 'ok' or 'rejected' (not a photo, or the image is gone). 'error' means the
+-- thumbnail could not be fetched after several attempts. Only 'ok' photos are
+-- clustered or shown. Rejected rows are kept so they are never re-downloaded.
 CREATE TABLE IF NOT EXISTS photos (
     source        text        NOT NULL,          -- 'commons' | 'flickr'
     source_id     text        NOT NULL,
@@ -20,11 +26,20 @@ CREATE TABLE IF NOT EXISTS photos (
     views         integer,                       -- Flickr only
     tags          text[]      NOT NULL DEFAULT '{}',
     fetched_at    timestamptz NOT NULL DEFAULT now(),
-    spot_id       integer,                       -- set by `photospots cluster`
+    spot_id       integer REFERENCES spots(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED,
+    status        text        NOT NULL DEFAULT 'pending',  -- 'pending' | 'ok' | 'rejected' | 'error'
+    reject_reason text,
+    quality       real,                          -- LAION aesthetic score, roughly 1-10
+    embedding     vector(512),                   -- CLIP ViT-B/32 image embedding, unit length
+    tagged_at     timestamptz,
+    tag_attempts  integer     NOT NULL DEFAULT 0,
+    tag_error     text,
     PRIMARY KEY (source, source_id)
 );
-CREATE INDEX IF NOT EXISTS photos_geom_idx ON photos USING gist (geom);
-CREATE INDEX IF NOT EXISTS photos_spot_idx ON photos (spot_id);
+CREATE INDEX IF NOT EXISTS photos_geom_idx    ON photos USING gist (geom);
+CREATE INDEX IF NOT EXISTS photos_spot_idx    ON photos (spot_id);
+CREATE INDEX IF NOT EXISTS photos_pending_idx ON photos (fetched_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS photos_status_idx  ON photos (status);
 
 -- Spots are rebuilt from scratch by every `photospots cluster` run.
 CREATE TABLE IF NOT EXISTS spots (
@@ -46,23 +61,6 @@ CREATE TABLE IF NOT EXISTS ingest_state (
     key   text PRIMARY KEY,
     value text NOT NULL
 );
-
--- ---------------------------------------------------------------------------
--- CLIP tagging (see tagger/). Photos start 'pending'; the tagger marks them
--- 'ok' or 'rejected' (not a photo, or the image is gone). 'error' means the
--- thumbnail could not be fetched after several attempts. Only 'ok' photos are
--- clustered or shown. Rejected rows are kept so they are never re-downloaded.
-CREATE EXTENSION IF NOT EXISTS vector;
-
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS status        text NOT NULL DEFAULT 'pending';
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS reject_reason text;
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS quality       real;          -- LAION aesthetic score, roughly 1-10
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS embedding     vector(512);   -- CLIP ViT-B/32 image embedding, unit length
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS tagged_at     timestamptz;
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS tag_attempts  integer NOT NULL DEFAULT 0;
-ALTER TABLE photos ADD COLUMN IF NOT EXISTS tag_error     text;
-CREATE INDEX IF NOT EXISTS photos_pending_idx ON photos (fetched_at) WHERE status = 'pending';
-CREATE INDEX IF NOT EXISTS photos_status_idx  ON photos (status);
 
 -- kind 'genre'  : a filter users can pick; a photo has it when score >= threshold.
 -- kind 'reject' : a photo scoring >= threshold is rejected (never shown).

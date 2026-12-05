@@ -148,7 +148,7 @@ function histogram(values, labels, peakCount = 2) {
 async function showSpot(id) {
   panel.dataset.spot = id;
   panel.innerHTML = '<div class="muted">Loading…</div>';
-  const res = await fetch(`/api/spots/${id}`);
+  const res = await fetch(`/api/spots/${id}?genre=${encodeURIComponent(genre)}`);
   if (!res.ok) { panel.innerHTML = 'Could not load spot.'; return; }
   const { spot: s, photos, sun } = await res.json();
   map.panTo([s.lat, s.lon]);

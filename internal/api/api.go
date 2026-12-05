@@ -132,18 +132,25 @@ func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	// Best photo per photographer (so one prolific uploader can't fill the
-	// gallery), then best first.
+	// One photo per photographer (so one prolific uploader can't fill the
+	// gallery), best first. With ?genre=, photos in that genre come first,
+	// both when picking each photographer's photo and in the final order.
 	rows, err := s.Store.DB.Query(r.Context(), `
 		SELECT title, photographer, thumb_url, page_url, license, source, taken_local, quality,
 		       ARRAY(SELECT g.slug FROM photo_genres pg JOIN genres g ON g.id = pg.genre_id
 		             WHERE pg.source = one_each.source AND pg.source_id = one_each.source_id
 		               AND g.kind = 'genre' AND pg.score >= g.threshold ORDER BY pg.score DESC)
 		FROM (
-			SELECT DISTINCT ON (photographer) * FROM photos
-			WHERE spot_id = $1 AND status = 'ok' AND thumb_url <> ''
-			ORDER BY photographer, quality DESC NULLS LAST, views DESC NULLS LAST, md5(source_id)
-		) one_each ORDER BY quality DESC NULLS LAST, views DESC NULLS LAST, md5(source_id) LIMIT 24`, id)
+			SELECT DISTINCT ON (photographer) p.*,
+			       EXISTS (SELECT 1 FROM photo_genres pg JOIN genres g ON g.id = pg.genre_id
+			               WHERE pg.source = p.source AND pg.source_id = p.source_id
+			                 AND g.slug = $2 AND pg.score >= g.threshold) AS in_genre
+			FROM photos p
+			WHERE p.spot_id = $1 AND p.status = 'ok' AND p.thumb_url <> ''
+			ORDER BY photographer, in_genre DESC, quality DESC NULLS LAST, views DESC NULLS LAST, md5(source_id)
+		) one_each
+		ORDER BY in_genre DESC, quality DESC NULLS LAST, views DESC NULLS LAST, md5(source_id) LIMIT 24`,
+		id, r.URL.Query().Get("genre"))
 	if err != nil {
 		serverError(w, err)
 		return

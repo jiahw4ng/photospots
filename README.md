@@ -115,7 +115,7 @@ fetches new uploads. Get a key at https://www.flickr.com/services/apps/create/
 |---|---|
 | `GET /api/spots?bbox=minLon,minLat,maxLon,maxLat` | Spots in a map view, best first |
 | `GET /api/spots?lat=&lon=&radius_km=5` | Spots near a point, with distance |
-| `GET /api/spots/{id}` | One spot, its 24 best photos (one per photographer, by quality), today's sun times |
+| `GET /api/spots/{id}?genre=` | One spot, its 24 best photos (one per photographer, by quality; photos in `genre` first), today's sun times |
 | `GET /api/genres` | Genres with how many spots have each |
 | `GET /api/sun?lat=&lon=&date=YYYY-MM-DD` | Golden and blue hours |
 | `GET /healthz` | Liveness check |
