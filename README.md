@@ -118,9 +118,14 @@ fetches new uploads. Get a key at https://www.flickr.com/services/apps/create/
 | `GET /api/spots/{id}` | One spot, its 24 best photos (one per photographer, by quality), today's sun times |
 | `GET /api/genres` | Genres with how many spots have each |
 | `GET /api/sun?lat=&lon=&date=YYYY-MM-DD` | Golden and blue hours |
+| `GET /healthz` | Liveness check |
 
 All list endpoints take `min_photographers` (default 3), `limit`, `genre=<slug>`
 and `include_hidden=1` (show spots that are mostly transport).
+
+Routing uses [chi](https://github.com/go-chi/chi). Every request is logged
+(method, path, status, size, duration, request ID); `/api` requests time out
+after 15 s; responses are gzipped; errors are JSON `{"error": "..."}`.
 
 ## Attribution
 

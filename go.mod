@@ -3,6 +3,7 @@ module photospots
 go 1.25.0
 
 require (
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/sixdouglas/suncalc v0.0.0-20250114185126-291b1938b70c
 )

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/sixdouglas/suncalc"
 
@@ -28,14 +30,31 @@ type Server struct {
 }
 
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/spots", s.listSpots)
-	mux.HandleFunc("GET /api/spots/{id}", s.getSpot)
-	mux.HandleFunc("GET /api/sun", s.sun)
-	mux.HandleFunc("GET /api/genres", s.listGenres)
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Compress(5))
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
+
+	r.Route("/api", func(r chi.Router) {
+		r.Use(middleware.Timeout(15 * time.Second))
+		r.Get("/spots", s.listSpots)
+		r.Get("/spots/{id}", s.getSpot)
+		r.Get("/sun", s.sun)
+		r.Get("/genres", s.listGenres)
+		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+			httpError(w, http.StatusNotFound, "no such endpoint")
+		})
+		r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+			httpError(w, http.StatusMethodNotAllowed, "method not allowed")
+		})
+	})
+
 	static, _ := fs.Sub(webFS, "web")
-	mux.Handle("GET /", http.FileServerFS(static))
-	return mux
+	r.Handle("/*", http.FileServerFS(static))
+	return r
 }
 
 type Spot struct {
@@ -157,7 +176,7 @@ type Photo struct {
 }
 
 func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+	id, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "bad id")
 		return
