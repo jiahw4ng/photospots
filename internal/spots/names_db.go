@@ -96,6 +96,7 @@ func saveName(ctx context.Context, st *store.Store, t nameTask, name string) err
 	return setLabel(ctx, st, t.id, name)
 }
 
+// setLabel sets the spot's label.
 func setLabel(ctx context.Context, st *store.Store, id int, name string) error {
 	_, err := st.DB.Exec(ctx, `UPDATE spots SET label = $2 WHERE id = $1`, id, name)
 	return err

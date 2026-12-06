@@ -1,5 +1,6 @@
 // Mirrors the JSON views in internal/api/model.go.
 
+// mirrors SpotView
 export interface Spot {
   id: number
   lat: number
@@ -16,6 +17,7 @@ export interface Spot {
   distance_m?: number
 }
 
+// mirrors PhotoView
 export interface Photo {
   title: string
   photographer: string
@@ -28,6 +30,7 @@ export interface Photo {
   genres: string[]
 }
 
+// mirrors GenreView
 export interface Genre {
   slug: string
   name: string
@@ -35,11 +38,13 @@ export interface Genre {
   spots: number
 }
 
+// mirrors TimeWindowView
 export interface TimeWindow {
   start: string
   end: string
 }
 
+// mirrors SunDayView
 export interface SunDay {
   date: string
   sunrise: string

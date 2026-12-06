@@ -12,6 +12,8 @@ import (
 	"photospots/internal/store"
 )
 
+// ingestCommons imports the region's geotagged Commons photos as pending
+// photos for the tagger. It resumes an interrupted import unless fresh is set.
 func ingestCommons(ctx context.Context, st *store.Store, region model.Region, fresh bool) error {
 	if err := st.Migrate(ctx); err != nil {
 		return err
@@ -83,12 +85,16 @@ func loadCheckpoints(ctx context.Context, st *store.Store, region model.Region, 
 	return cp, nil
 }
 
+// key is the state key for box b; coordinates are rounded so the same box
+// always gets the same key.
 func (cp *checkpoints) key(b model.BBox) string {
 	return fmt.Sprintf("%s%.5f,%.5f,%.5f,%.5f", cp.prefix, b.MinLon, b.MinLat, b.MaxLon, b.MaxLat)
 }
 
+// isDone reports whether b was finished by an earlier run.
 func (cp *checkpoints) isDone(b model.BBox) bool { return cp.done[cp.key(b)] }
 
+// markDone saves b as finished, with the time it finished.
 func (cp *checkpoints) markDone(ctx context.Context, b model.BBox) error {
 	return cp.st.SetState(ctx, cp.key(b), time.Now().UTC().Format(time.RFC3339))
 }
@@ -99,6 +105,8 @@ type commonsProgress struct {
 	start, lastLog time.Time
 }
 
+// report logs progress if 15 s have passed since the last report, or
+// always when force is set.
 func (p *commonsProgress) report(force bool) {
 	if !force && time.Since(p.lastLog) <= 15*time.Second {
 		return

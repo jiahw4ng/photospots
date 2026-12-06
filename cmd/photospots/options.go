@@ -18,6 +18,8 @@ type options struct {
 	names  bool   // cluster
 }
 
+// parseOptions parses cmd's flags and looks up the region. Bad flags print
+// help and exit; an unknown region is an error.
 func parseOptions(cmd string, args []string) (options, error) {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	regionName := fs.String("region", "singapore", "region to work on")
@@ -34,6 +36,7 @@ func parseOptions(cmd string, args []string) (options, error) {
 	return options{region: region, addr: *addr, fresh: *fresh, since: *since, names: *names}, nil
 }
 
+// regionNames lists the known regions, sorted, for error messages.
 func regionNames() []string {
 	return slices.Sorted(maps.Keys(model.Regions))
 }

@@ -9,6 +9,8 @@ import (
 	"photospots/internal/store"
 )
 
+// Summary is what Build did: photos read, the points clustered from them,
+// the spots found, and how many photos ended up in a spot.
 type Summary struct {
 	Photos, PhotographerPoints, Spots, PhotosInSpots int
 }

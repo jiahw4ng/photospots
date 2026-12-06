@@ -16,6 +16,8 @@ import (
 // How long in-flight requests get to finish after Ctrl-C.
 const shutdownGrace = 10 * time.Second
 
+// serve runs the HTTP server on addr until ctx is cancelled (Ctrl-C), then
+// shuts down gracefully. Sun times use the region's time zone.
 func serve(ctx context.Context, st *store.Store, region model.Region, addr string) error {
 	loc, err := time.LoadLocation(region.TimeZone)
 	if err != nil {

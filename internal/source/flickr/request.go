@@ -31,6 +31,8 @@ func (c *Client) search(ctx context.Context, box model.BBox, from, to time.Time,
 	return res.result(), nil
 }
 
+// searchParams builds a flickr.photos.search query for one page, asking only
+// for street-level geotagged photos and the extras toPhoto needs.
 func (c *Client) searchParams(box model.BBox, from, to time.Time, page int) url.Values {
 	p := url.Values{}
 	p.Set("method", "flickr.photos.search")
@@ -98,6 +100,7 @@ func (c *Client) get(ctx context.Context, params url.Values, out any) (retry boo
 	return false, nil
 }
 
+// searchResponse is the JSON flickr.photos.search returns.
 type searchResponse struct {
 	Stat    string `json:"stat"`
 	Code    int    `json:"code"`
@@ -110,6 +113,7 @@ type searchResponse struct {
 	} `json:"photos"`
 }
 
+// result converts the response to a result.
 func (r *searchResponse) result() *result {
 	out := &result{Total: r.Photos.Total.Int(), Pages: r.Photos.Pages}
 	for _, ap := range r.Photos.Photo {
@@ -118,6 +122,7 @@ func (r *searchResponse) result() *result {
 	return out
 }
 
+// apiPhoto is one photo in a search response.
 type apiPhoto struct {
 	ID          string `json:"id"`
 	Owner       string `json:"owner"`
@@ -138,10 +143,12 @@ type apiPhoto struct {
 // flex decodes a JSON value that Flickr sends as either a string or a number.
 type flex string
 
+// UnmarshalJSON accepts both "123" and 123.
 func (f *flex) UnmarshalJSON(b []byte) error {
 	*f = flex(strings.Trim(string(b), `"`))
 	return nil
 }
 
+// Int and Float parse the value, giving 0 when it isn't a number.
 func (f flex) Int() int       { n, _ := strconv.Atoi(string(f)); return n }
 func (f flex) Float() float64 { n, _ := strconv.ParseFloat(string(f), 64); return n }

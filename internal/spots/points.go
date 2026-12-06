@@ -65,6 +65,7 @@ func describeSpots(clusters [][]int, set pointSet, photos []store.LocatedPhoto, 
 	return spots
 }
 
+// photosIn counts the photos in all spots.
 func photosIn(spots []newSpot) int {
 	n := 0
 	for _, s := range spots {

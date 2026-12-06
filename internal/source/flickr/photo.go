@@ -16,6 +16,8 @@ var licenses = map[int]string{
 	15: "CC BY-NC-SA 4.0", 16: "CC BY-NC-ND 4.0",
 }
 
+// toPhoto converts a search result to a photo. The taken time is kept only
+// when Flickr knows at least the month.
 func toPhoto(ap apiPhoto) model.Photo {
 	views := ap.Views.Int()
 	ph := model.Photo{

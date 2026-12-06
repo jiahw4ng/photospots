@@ -37,10 +37,12 @@ func (c *Client) search(ctx context.Context, box model.BBox) ([]hit, error) {
 	return res.Query.Geosearch, nil
 }
 
+// metaValue is one extmetadata field; values may contain HTML.
 type metaValue struct {
 	Value string `json:"value"`
 }
 
+// page is a file page from an imageinfo query.
 type page struct {
 	PageID    int    `json:"pageid"`
 	Title     string `json:"title"`
@@ -80,6 +82,8 @@ func (c *Client) imageInfo(ctx context.Context, hits []hit) (map[int]*page, erro
 	}
 }
 
+// imageInfoParams asks for the URL, uploader, type and selected metadata
+// of the hits' files, with a 400 px thumbnail.
 func imageInfoParams(hits []hit) url.Values {
 	ids := make([]string, len(hits))
 	for i, h := range hits {

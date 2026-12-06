@@ -21,6 +21,7 @@ import (
 	"photospots/internal/store"
 )
 
+// main runs the command named by the first argument and exits non-zero on error.
 func main() {
 	log.SetFlags(log.Ltime)
 	if len(os.Args) < 2 {
@@ -37,6 +38,7 @@ func main() {
 
 var errUsage = errors.New("unknown command")
 
+// usage prints the commands and exits with status 2.
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: photospots migrate | ingest-commons | ingest-flickr | cluster | serve  [-region singapore]")
 	os.Exit(2)
@@ -59,6 +61,7 @@ func run(cmd string, args []string) error {
 	return dispatch(ctx, st, cmd, opts)
 }
 
+// dispatch runs cmd. An unknown cmd returns errUsage.
 func dispatch(ctx context.Context, st *store.Store, cmd string, opts options) error {
 	switch cmd {
 	case "migrate":
@@ -76,6 +79,7 @@ func dispatch(ctx context.Context, st *store.Store, cmd string, opts options) er
 	}
 }
 
+// openStore connects to DATABASE_URL, or to a local default database.
 func openStore(ctx context.Context) (*store.Store, error) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -84,6 +88,7 @@ func openStore(ctx context.Context) (*store.Store, error) {
 	return store.Open(ctx, dsn)
 }
 
+// migrate creates or updates the database schema (schema.sql).
 func migrate(ctx context.Context, st *store.Store) error {
 	if err := st.Migrate(ctx); err != nil {
 		return err

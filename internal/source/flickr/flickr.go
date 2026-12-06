@@ -24,6 +24,7 @@ const (
 	minBoxLat  = 0.001 // degrees; boxes this small aren't split further
 )
 
+// Client searches Flickr with one API key. Use New for the defaults.
 type Client struct {
 	APIKey string
 	HTTP   *http.Client
@@ -31,6 +32,7 @@ type Client struct {
 	Delay time.Duration
 }
 
+// New returns a client that stays under Flickr's rate limit.
 func New(apiKey string) *Client {
 	return &Client{APIKey: apiKey, HTTP: &http.Client{Timeout: 60 * time.Second}, Delay: 1100 * time.Millisecond}
 }
@@ -49,6 +51,8 @@ func (c *Client) Fetch(ctx context.Context, box model.BBox, from, to time.Time, 
 	return c.emitPages(ctx, box, from, to, first, emit)
 }
 
+// canSplit reports whether the query can be made smaller: the window is
+// still longer than minWindow, or the box is wider than minBoxLat.
 func canSplit(box model.BBox, from, to time.Time) bool {
 	return to.Sub(from) > minWindow || box.MaxLat-box.MinLat > minBoxLat
 }

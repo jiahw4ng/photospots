@@ -12,10 +12,13 @@ import (
 	"time"
 )
 
+// apiError is an error the API reported in its response body.
 type apiError struct{ Code, Info string }
 
+// Error implements error.
 func (e *apiError) Error() string { return "commons: " + e.Code + ": " + e.Info }
 
+// apiErrCode returns the API's error code if err is an apiError, else "".
 func apiErrCode(err error) string {
 	var e *apiError
 	if errors.As(err, &e) {
@@ -117,6 +120,7 @@ func (c *Client) decode(resp *http.Response, out any, n int, backoff time.Durati
 	return outcome{err: json.Unmarshal(raw, out)}
 }
 
+// readJSON reads one JSON value, leaving it undecoded.
 func readJSON(r io.Reader) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := json.NewDecoder(r).Decode(&raw)
@@ -134,6 +138,7 @@ func envelopeError(raw json.RawMessage) *apiError {
 	return env.Error
 }
 
+// sleep waits for d, or returns early with ctx's error when ctx is cancelled.
 func sleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return nil

@@ -23,6 +23,8 @@ func toPhotos(pages map[int]*page, hits []hit) []model.Photo {
 	return out
 }
 
+// toPhoto converts a page and its geosearch hit to a photo; ok is false
+// for files that aren't photos.
 func toPhoto(pg *page, h hit) (model.Photo, bool) {
 	if !isPhoto(pg, h) {
 		return model.Photo{}, false
@@ -74,6 +76,7 @@ func title(objectName, pageTitle string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(pageTitle, "File:"), extOf(pageTitle))
 }
 
+// extOf returns the file extension of title, with its dot, or "".
 func extOf(title string) string {
 	if i := strings.LastIndex(title, "."); i >= 0 {
 		return title[i:]

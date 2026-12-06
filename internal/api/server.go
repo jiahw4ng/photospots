@@ -18,11 +18,14 @@ import (
 //go:embed web
 var webFS embed.FS
 
+// Server answers the HTTP API from the database and serves the frontend.
 type Server struct {
 	Store    *store.Store
 	Location *time.Location // time zone for sun times
 }
 
+// Handler returns the whole site: /healthz, the JSON API under /api, and
+// the React app for every other path.
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -35,6 +38,8 @@ func (s *Server) Handler() http.Handler {
 	return r
 }
 
+// apiRoutes registers the /api endpoints. Requests time out after 15 s,
+// and unknown paths or methods get JSON errors rather than the frontend.
 func (s *Server) apiRoutes(r chi.Router) {
 	r.Use(middleware.Timeout(15 * time.Second))
 	r.Get("/spots", s.listSpots)

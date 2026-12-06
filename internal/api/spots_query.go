@@ -16,6 +16,7 @@ type spotsQuery struct {
 	includeHidden    bool
 }
 
+// nearPoint is a "near me" search: a centre and a radius in metres.
 type nearPoint struct {
 	lat, lon, radiusM float64
 }

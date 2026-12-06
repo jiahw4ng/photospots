@@ -23,6 +23,9 @@ const (
 	detailsBatch = 50
 )
 
+// Client imports photos from the Commons API. Use New for the defaults;
+// tests point Endpoint at a fake server. Not safe for concurrent use: it
+// slows itself down (Delay) when rate limited.
 type Client struct {
 	HTTP      *http.Client
 	UserAgent string
@@ -38,6 +41,7 @@ type Client struct {
 	MarkDone func(model.BBox) error
 }
 
+// New returns a client with a polite one-request-a-second pace.
 func New() *Client {
 	return &Client{
 		HTTP:      &http.Client{Timeout: 60 * time.Second},
@@ -48,6 +52,7 @@ func New() *Client {
 	}
 }
 
+// logf logs through c.Log when it is set (VERBOSE=1), and is silent otherwise.
 func (c *Client) logf(format string, args ...any) {
 	if c.Log != nil {
 		c.Log(format, args...)
@@ -86,6 +91,7 @@ func tooFull(box model.BBox, hits []hit) bool {
 	return len(hits) >= pageLimit && box.MaxLat-box.MinLat > minBoxDeg
 }
 
+// splitFetch fetches each quadrant of box in turn.
 func (c *Client) splitFetch(ctx context.Context, box model.BBox, emit func([]model.Photo) error) error {
 	for _, q := range box.Quadrants() {
 		if err := c.Fetch(ctx, q, emit); err != nil {

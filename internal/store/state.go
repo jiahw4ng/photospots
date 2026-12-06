@@ -19,6 +19,7 @@ func (s *Store) GetState(ctx context.Context, key string) (string, error) {
 	return v, err
 }
 
+// SetState stores value under key, replacing any earlier value.
 func (s *Store) SetState(ctx context.Context, key, value string) error {
 	_, err := s.DB.Exec(ctx, `INSERT INTO ingest_state (key, value) VALUES ($1,$2)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, value)

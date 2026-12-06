@@ -17,6 +17,8 @@ func (s *Server) listGenres(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"genres": genres})
 }
 
+// genres lists the filterable genres (not the reject kinds) in display order,
+// each with the number of spots where it reaches genreShare.
 func (s *Server) genres(ctx context.Context) ([]GenreView, error) {
 	rows, err := s.Store.DB.Query(ctx, `
 		SELECT g.slug, g.name, g.hidden_by_default,

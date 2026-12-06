@@ -61,6 +61,8 @@ type LocatedPhoto struct {
 	Lon, Lat                       float64
 }
 
+// PhotosIn returns the tagged, accepted (status ok) photos in box. Pending
+// and rejected photos never count towards a spot.
 func (s *Store) PhotosIn(ctx context.Context, box model.BBox) ([]LocatedPhoto, error) {
 	rows, err := s.DB.Query(ctx, `
 		SELECT source, source_id, photographer, ST_X(geom), ST_Y(geom) FROM photos

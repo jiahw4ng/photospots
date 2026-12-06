@@ -79,6 +79,7 @@ func ingestFlickrWindow(ctx context.Context, st *store.Store, c *flickr.Client, 
 	return n, err
 }
 
+// earliest returns the earlier of a and b.
 func earliest(a, b time.Time) time.Time {
 	if a.Before(b) {
 		return a

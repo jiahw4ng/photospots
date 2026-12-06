@@ -24,6 +24,8 @@ const spotCols = `s.id, ST_Y(s.geom), ST_X(s.geom), s.radius_m, s.photo_count, s
 	ARRAY(SELECT g.slug FROM spot_genres sg JOIN genres g ON g.id = sg.genre_id
 	      WHERE sg.spot_id = s.id AND sg.share >= ` + genreShareSQL + ` ORDER BY sg.share DESC)`
 
+// findSpots runs the search q describes: around a point when q.near is
+// set, otherwise inside q.bbox. Best-scored spots come first.
 func (s *Server) findSpots(ctx context.Context, q spotsQuery) ([]SpotView, error) {
 	if q.near != nil {
 		return s.spotsNear(ctx, q)
@@ -31,6 +33,7 @@ func (s *Server) findSpots(ctx context.Context, q spotsQuery) ([]SpotView, error
 	return s.spotsInBox(ctx, q)
 }
 
+// spotsInBox returns the spots inside q.bbox that pass the filters.
 func (s *Server) spotsInBox(ctx context.Context, q spotsQuery) ([]SpotView, error) {
 	b := q.bbox
 	rows, err := s.Store.DB.Query(ctx, `SELECT `+spotCols+` FROM spots s
@@ -42,6 +45,8 @@ func (s *Server) spotsInBox(ctx context.Context, q spotsQuery) ([]SpotView, erro
 	return collectSpots(rows, false)
 }
 
+// spotsNear returns the spots within q.near's radius that pass the
+// filters, each with its distance in metres.
 func (s *Server) spotsNear(ctx context.Context, q spotsQuery) ([]SpotView, error) {
 	p := q.near
 	rows, err := s.Store.DB.Query(ctx, `SELECT `+spotCols+`,
@@ -56,6 +61,7 @@ func (s *Server) spotsNear(ctx context.Context, q spotsQuery) ([]SpotView, error
 	return collectSpots(rows, true)
 }
 
+// spotByID returns one spot, or pgx.ErrNoRows when there is none.
 func (s *Server) spotByID(ctx context.Context, id int) (SpotView, error) {
 	return scanSpot(s.Store.DB.QueryRow(ctx, `SELECT `+spotCols+` FROM spots s WHERE s.id = $1`, id), false)
 }
@@ -103,10 +109,13 @@ func genreFilter(n int) string {
 	                               AND sg.share >= %[4]v))`, n, n+1, genreShare, hiddenShare)
 }
 
+// collectSpots scans every row into a SpotView and closes rows.
 func collectSpots(rows pgx.Rows, withDist bool) ([]SpotView, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (SpotView, error) { return scanSpot(r, withDist) })
 }
 
+// scanSpot reads one row selected with spotCols, plus the distance column
+// when withDist is set.
 func scanSpot(r pgx.Row, withDist bool) (SpotView, error) {
 	var sp SpotView
 	dest := []any{&sp.ID, &sp.Lat, &sp.Lon, &sp.RadiusM, &sp.PhotoCount, &sp.PhotographerCount,

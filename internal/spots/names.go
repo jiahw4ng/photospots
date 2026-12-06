@@ -21,6 +21,8 @@ type Namer interface {
 	Name(context.Context, label.Spot) (string, error)
 }
 
+// NameSummary is what Name did: of Spots, how many reused a cached name,
+// got a new name, or kept their title-based label after an error.
 type NameSummary struct {
 	Spots, Cached, Named, Failed int
 }

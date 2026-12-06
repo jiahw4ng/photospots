@@ -21,6 +21,7 @@ type Point struct {
 	Photographer string
 }
 
+// Params tunes clustering; DefaultParams suits a city.
 type Params struct {
 	Eps              float64 // neighbourhood radius in metres for the first pass
 	MinEps           float64 // never split below this radius
@@ -39,6 +40,8 @@ func Run(points []Point, p Params) [][]int {
 	return split(points, all, p.Eps, p)
 }
 
+// split runs DBSCAN on idx with radius eps, and recursively re-clusters
+// any cluster wider than p.MaxRadius with half the radius.
 func split(points []Point, idx []int, eps float64, p Params) [][]int {
 	var out [][]int
 	for _, c := range dbscan(points, idx, eps, p.MinPhotographers) {

@@ -50,6 +50,8 @@ func ParseTaken(s string) (t time.Time, hasTime, ok bool) {
 	return time.Time{}, false, false
 }
 
+// plausible rejects dates before digital photo sharing and dates in the
+// future (with a 48 h margin for time zones).
 func plausible(t time.Time) bool {
 	return t.Year() >= 1990 && t.Before(time.Now().Add(48*time.Hour))
 }
