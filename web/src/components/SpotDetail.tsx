@@ -33,7 +33,9 @@ export default function SpotDetail({ id, genre, map, onBack }: Props) {
       {isPending ? (
         <Loading />
       ) : error ? (
-        <Alert severity="error" sx={{ mt: 1.5 }}>Could not load spot: {error.message}</Alert>
+        <Alert severity="error" sx={{ mt: 1.5 }}>
+          Could not load spot: {error.message}
+        </Alert>
       ) : (
         <Details data={data} />
       )}

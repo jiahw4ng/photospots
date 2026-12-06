@@ -37,7 +37,9 @@ export default function SpotFilters(props: Props) {
             onChange={e => props.onMinPhotographersChange(Number(e.target.value))}
           >
             {MIN_PHOTOGRAPHER_OPTIONS.map(n => (
-              <MenuItem key={n} value={n}>{n}</MenuItem>
+              <MenuItem key={n} value={n}>
+                {n}
+              </MenuItem>
             ))}
           </Select>
         </FormControl>
@@ -46,7 +48,9 @@ export default function SpotFilters(props: Props) {
           <Select labelId="genre-label" label="Genre" value={genre} onChange={e => props.onGenreChange(e.target.value)}>
             <MenuItem value="">All</MenuItem>
             {genres.map(g => (
-              <MenuItem key={g.slug} value={g.slug}>{g.name} ({g.spots})</MenuItem>
+              <MenuItem key={g.slug} value={g.slug}>
+                {g.name} ({g.spots})
+              </MenuItem>
             ))}
           </Select>
         </FormControl>

@@ -32,7 +32,11 @@ export default function SpotList({ spots, loading, error, onSelect, ...filters }
       </Typography>
       <SpotFilters genres={genres} {...filters} />
 
-      {error && <Alert severity="error" sx={{ my: 1 }}>Could not load spots: {error.message}</Alert>}
+      {error && (
+        <Alert severity="error" sx={{ my: 1 }}>
+          Could not load spots: {error.message}
+        </Alert>
+      )}
       <Box sx={{ height: 4, my: 0.5 }}>{loading && <LinearProgress />}</Box>
       <Typography color="text.secondary">{spots.length} spots</Typography>
 

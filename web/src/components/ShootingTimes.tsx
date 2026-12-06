@@ -26,7 +26,12 @@ export default function ShootingTimes({ spot: s }: { spot: Spot }) {
       {sum(s.month_histogram) >= MIN_DATED && (
         <>
           <Heading>Time of year</Heading>
-          <Histogram values={s.month_histogram} labels={MONTHS} ticks={['Jan', 'Apr', 'Jul', 'Oct', 'Dec']} peakCount={3} />
+          <Histogram
+            values={s.month_histogram}
+            labels={MONTHS}
+            ticks={['Jan', 'Apr', 'Jul', 'Oct', 'Dec']}
+            peakCount={3}
+          />
         </>
       )}
     </>

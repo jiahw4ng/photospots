@@ -15,8 +15,18 @@ export default function PhotoGrid({ photos }: { photos: Photo[] }) {
           title={
             <>
               {p.title} — {p.photographer} ({p.license})
-              {p.quality != null && <><br />Quality {p.quality.toFixed(1)}/10</>}
-              {(p.genres?.length ?? 0) > 0 && <><br />{p.genres.map(genreName).join(', ')}</>}
+              {p.quality != null && (
+                <>
+                  <br />
+                  Quality {p.quality.toFixed(1)}/10
+                </>
+              )}
+              {(p.genres?.length ?? 0) > 0 && (
+                <>
+                  <br />
+                  {p.genres.map(genreName).join(', ')}
+                </>
+              )}
             </>
           }
         >
@@ -32,8 +42,14 @@ export default function PhotoGrid({ photos }: { photos: Photo[] }) {
               <Box
                 component="span"
                 sx={{
-                  position: 'absolute', right: 3, bottom: 3, px: 0.5, borderRadius: 0.5,
-                  fontSize: 10, bgcolor: 'rgba(0,0,0,.6)', color: '#fff',
+                  position: 'absolute',
+                  right: 3,
+                  bottom: 3,
+                  px: 0.5,
+                  borderRadius: 0.5,
+                  fontSize: 10,
+                  bgcolor: 'rgba(0,0,0,.6)',
+                  color: '#fff',
                 }}
               >
                 {p.quality.toFixed(1)}

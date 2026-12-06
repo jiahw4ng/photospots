@@ -8,7 +8,9 @@ import GenreChips from './GenreChips'
 export default function SpotHeader({ spot: s }: { spot: Spot }) {
   return (
     <>
-      <Typography variant="h2" sx={{ mt: 1.5 }}>{spotLabel(s)}</Typography>
+      <Typography variant="h2" sx={{ mt: 1.5 }}>
+        {spotLabel(s)}
+      </Typography>
       <Typography color="text.secondary">
         {s.lat.toFixed(5)}, {s.lon.toFixed(5)} ·{' '}
         <Link href={`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`} target="_blank" rel="noopener">

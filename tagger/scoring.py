@@ -5,6 +5,7 @@ compare the photo to that genre's prompts and to a neutral "a photo"
 baseline, and squash the difference to 0-1. A photo can therefore have
 several genres or none. Thresholds and prompts live in the `genres` table.
 """
+
 import logging
 import sys
 from dataclasses import dataclass
@@ -49,15 +50,17 @@ class Scorer:
     """Independent 0-1 score per genre: genre prompts vs a neutral baseline."""
 
     def __init__(self, models: Models, conn):
-        rows = conn.execute(
-            "SELECT id, slug, name, kind, prompts, threshold FROM genres ORDER BY sort, id").fetchall()
+        rows = conn.execute("SELECT id, slug, name, kind, prompts, threshold FROM genres ORDER BY sort, id").fetchall()
         if not rows:
             sys.exit("genres table is empty: run `photospots migrate` first")
         self.genres = [Genre(r[0], r[1], r[2], r[3], r[5]) for r in rows]
         self.text = torch.stack([models.text_vector(r[4]) for r in rows])
         self.neutral = models.text_vector(NEUTRAL_PROMPTS)
-        log.info("scoring %d genres: %s", len(self.genres),
-                 ", ".join(f"{g.slug}{' (reject)' if g.kind == 'reject' else ''}" for g in self.genres))
+        log.info(
+            "scoring %d genres: %s",
+            len(self.genres),
+            ", ".join(f"{g.slug}{' (reject)' if g.kind == 'reject' else ''}" for g in self.genres),
+        )
 
     def scores(self, emb: torch.Tensor) -> torch.Tensor:
         diff = emb @ self.text.T - (emb @ self.neutral).unsqueeze(-1)

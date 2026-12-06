@@ -10,7 +10,7 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    // The Go server (make serve, or docker compose up) answers the API.
+    // The Go server (make go-serve, or make up) answers the API.
     // Proxying keeps requests same-origin, as they will be in production.
     proxy: {
       '/api': 'http://localhost:8080',

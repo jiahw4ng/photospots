@@ -15,6 +15,7 @@ Scoring (see scoring.py and models.py)
   photo can have several genres or none. Quality is the LAION aesthetic
   predictor (roughly 1-10).
 """
+
 import argparse
 import logging
 import os
@@ -48,8 +49,9 @@ def setup_logging(log_file: str | None) -> None:
         handlers.append(logging.FileHandler(log_file))
     # Root at WARNING hides libraries' chatter (open_clip logs a lot at INFO);
     # our own logger stays at INFO.
-    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)-5s %(message)s",
-                        datefmt="%H:%M:%S", handlers=handlers)
+    logging.basicConfig(
+        level=logging.WARNING, format="%(asctime)s %(levelname)-5s %(message)s", datefmt="%H:%M:%S", handlers=handlers
+    )
     log.setLevel(logging.INFO)
 
 

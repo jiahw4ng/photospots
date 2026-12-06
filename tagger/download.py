@@ -1,4 +1,5 @@
 """Polite thumbnail downloads."""
+
 import io
 import logging
 import time

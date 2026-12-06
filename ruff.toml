@@ -1,0 +1,6 @@
+# Python formatting (make py-fmt) for tagger/ and tools/.
+line-length = 120
+target-version = "py310"
+
+[format]
+quote-style = "double"

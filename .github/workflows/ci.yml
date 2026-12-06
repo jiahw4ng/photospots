@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Also fails on unformatted Go: golangci-lint runs gofmt and goimports.
   lint:
     name: Go lint
     runs-on: ubuntu-latest
@@ -39,7 +40,7 @@ jobs:
       - name: Start the database
         run: docker compose up -d --wait db
       - name: Test
-        run: make test-integration
+        run: make go-test-integration
 
   web:
     name: Frontend
@@ -55,9 +56,23 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Check formatting
+        run: npm run fmt:check
       - run: npm run lint
       - name: Type-check and build
         run: npm run build
+
+  python:
+    name: Python format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12' # same as tagger/Dockerfile
+      - run: pip install ruff==0.17.6 # keep in step with RUFF_VERSION in the Makefile
+      - name: Check formatting
+        run: ruff format --diff tagger tools
 
   docker:
     name: Docker image

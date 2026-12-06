@@ -1,4 +1,5 @@
 """The tagger's reads and writes to the photos and photo_genres tables."""
+
 import psycopg
 from pgvector.psycopg import register_vector
 
@@ -22,7 +23,9 @@ def pending(conn, size: int, skip: set[Key]) -> list[tuple]:
     """Up to size pending photos (source, source_id, thumb_url, title), oldest first, not in skip."""
     rows = conn.execute(
         """SELECT source, source_id, thumb_url, title FROM photos
-           WHERE status = 'pending' ORDER BY fetched_at, source_id LIMIT %s""", (size + len(skip),)).fetchall()
+           WHERE status = 'pending' ORDER BY fetched_at, source_id LIMIT %s""",
+        (size + len(skip),),
+    ).fetchall()
     return [r for r in rows if (r[0], r[1]) not in skip][:size]
 
 
@@ -33,18 +36,22 @@ def save(conn, key: Key, status, reason, quality, emb, genre_scores, genres) -> 
         """UPDATE photos SET status = %s, reject_reason = %s, quality = %s, embedding = %s,
                   tagged_at = now(), tag_error = NULL
            WHERE source = %s AND source_id = %s""",
-        (status, reason, quality, emb, source, source_id))
+        (status, reason, quality, emb, source, source_id),
+    )
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO photo_genres (source, source_id, genre_id, score) VALUES (%s, %s, %s, %s)
                ON CONFLICT (source, source_id, genre_id) DO UPDATE SET score = EXCLUDED.score""",
-            [(source, source_id, g.id, float(s)) for g, s in zip(genres, genre_scores)])
+            [(source, source_id, g.id, float(s)) for g, s in zip(genres, genre_scores)],
+        )
 
 
 def reject_without_image(conn, key: Key, reason: str) -> None:
     conn.execute(
         """UPDATE photos SET status = 'rejected', reject_reason = %s, tagged_at = now(), tag_error = NULL
-           WHERE source = %s AND source_id = %s""", (reason, *key))
+           WHERE source = %s AND source_id = %s""",
+        (reason, *key),
+    )
 
 
 def fail(conn, key: Key, error: str) -> str:
@@ -53,8 +60,11 @@ def fail(conn, key: Key, error: str) -> str:
         """UPDATE photos SET tag_attempts = tag_attempts + 1, tag_error = %s,
                   status = CASE WHEN tag_attempts + 1 >= %s THEN 'error' ELSE status END
            WHERE source = %s AND source_id = %s RETURNING tag_attempts, status""",
-        (error, MAX_ATTEMPTS, *key)).fetchone()
-    return f"attempt {row[0]}/{MAX_ATTEMPTS}" + (", giving up (status error)" if row[1] == "error" else ", will retry next run")
+        (error, MAX_ATTEMPTS, *key),
+    ).fetchone()
+    return f"attempt {row[0]}/{MAX_ATTEMPTS}" + (
+        ", giving up (status error)" if row[1] == "error" else ", will retry next run"
+    )
 
 
 def retry_errors(conn) -> int:
@@ -75,6 +85,8 @@ def tagged(conn, batch_size: int):
     Uses a server-side cursor so the embeddings aren't all loaded at once."""
     with conn.cursor(name="emb") as cur:
         cur.itersize = batch_size
-        cur.execute(f"SELECT source, source_id, status, reject_reason, quality, embedding FROM photos WHERE {_RESCORABLE}")
+        cur.execute(
+            f"SELECT source, source_id, status, reject_reason, quality, embedding FROM photos WHERE {_RESCORABLE}"
+        )
         while batch := cur.fetchmany(batch_size):
             yield batch

@@ -40,8 +40,7 @@ export function useSpots({ bbox, minPhotographers, genre }: SpotsParams) {
 export function useSpot(id: number | null, genre: string) {
   return useQuery({
     queryKey: ['spot', id, genre],
-    queryFn: ({ signal }) =>
-      api.get<SpotDetail>(`/spots/${id}`, { params: { genre }, signal }).then(r => r.data),
+    queryFn: ({ signal }) => api.get<SpotDetail>(`/spots/${id}`, { params: { genre }, signal }).then(r => r.data),
     enabled: id != null,
   })
 }

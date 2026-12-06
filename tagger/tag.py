@@ -1,4 +1,5 @@
 """Tagging pending photos: download, one CLIP pass per batch, save."""
+
 import logging
 import time
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ log = logging.getLogger("tagger")
 @dataclass
 class Tally:
     """What this run did so far."""
+
     done: int = 0
     ok: int = 0
     rejected: int = 0
@@ -38,8 +40,13 @@ class Tagger:
 
     def run(self) -> None:
         c = db.counts(self.conn)
-        log.info("starting: %d pending, %d ok, %d rejected, %d error",
-                 c.get("pending", 0), c.get("ok", 0), c.get("rejected", 0), c.get("error", 0))
+        log.info(
+            "starting: %d pending, %d ok, %d rejected, %d error",
+            c.get("pending", 0),
+            c.get("ok", 0),
+            c.get("rejected", 0),
+            c.get("error", 0),
+        )
         while rows := self._next_batch():
             images, keys = self._download_all(rows)
             if images:
@@ -104,12 +111,23 @@ class Tagger:
         pending = db.counts(self.conn).get("pending", 0)
         rate = self.tally.done / max(time.time() - self.start, 1e-6)
         eta = pending / rate if rate > 0 else 0
-        log.info("-- batch done: this run %s | %.1f photos/s | %d still pending, ETA %s",
-                 self.tally, rate, pending, fmt_duration(eta))
+        log.info(
+            "-- batch done: this run %s | %.1f photos/s | %d still pending, ETA %s",
+            self.tally,
+            rate,
+            pending,
+            fmt_duration(eta),
+        )
 
     def _log_finished(self) -> None:
         c = db.counts(self.conn)
-        log.info("finished: this run %s in %s. Database now: "
-                 "%d ok, %d rejected, %d pending, %d error. Run `photospots cluster` next.",
-                 self.tally, fmt_duration(time.time() - self.start),
-                 c.get("ok", 0), c.get("rejected", 0), c.get("pending", 0), c.get("error", 0))
+        log.info(
+            "finished: this run %s in %s. Database now: "
+            "%d ok, %d rejected, %d pending, %d error. Run `photospots cluster` next.",
+            self.tally,
+            fmt_duration(time.time() - self.start),
+            c.get("ok", 0),
+            c.get("rejected", 0),
+            c.get("pending", 0),
+            c.get("error", 0),
+        )

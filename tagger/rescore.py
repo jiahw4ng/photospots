@@ -1,4 +1,5 @@
 """Re-applying genres and thresholds to stored embeddings, without downloads."""
+
 import logging
 import time
 
@@ -24,8 +25,12 @@ def rescore(conn, scorer: Scorer) -> None:
         total += len(batch)
         log.info("-- rescored %d photos, %d changed status", total, changed)
     conn.commit()
-    log.info("rescore finished in %s: %d photos, %d changed status. Run `photospots cluster` next.",
-             fmt_duration(time.time() - start), total, changed)
+    log.info(
+        "rescore finished in %s: %d photos, %d changed status. Run `photospots cluster` next.",
+        fmt_duration(time.time() - start),
+        total,
+        changed,
+    )
 
 
 def rescore_batch(conn, scorer: Scorer, batch) -> int:

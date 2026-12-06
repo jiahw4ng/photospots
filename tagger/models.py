@@ -4,6 +4,7 @@ Quality is the LAION aesthetic predictor (roughly 1-10), a small linear model
 trained on OpenAI CLIP ViT-B/32 embeddings, which is why we use the OpenAI
 weights rather than LAION's.
 """
+
 import logging
 import os
 import time
@@ -31,15 +32,20 @@ class Models:
             log.warning("TAGGER_FAKE_WEIGHTS=1: using RANDOM weights, results are meaningless")
             torch.manual_seed(0)
         self.clip, _, self.preprocess = open_clip.create_model_and_transforms(
-            MODEL, pretrained=None if FAKE_WEIGHTS else PRETRAINED)
+            MODEL, pretrained=None if FAKE_WEIGHTS else PRETRAINED
+        )
         self.clip.eval()
         self.tokenizer = open_clip.get_tokenizer(MODEL)
         self.aesthetic = torch.nn.Linear(512, 1)
         if not FAKE_WEIGHTS:
             self.aesthetic.load_state_dict(torch.load(aesthetic_weights(), map_location="cpu"))
         self.aesthetic.eval()
-        log.info("models loaded in %.1fs (CLIP %s/%s + LAION aesthetic head)",
-                 time.time() - t0, MODEL, "random" if FAKE_WEIGHTS else PRETRAINED)
+        log.info(
+            "models loaded in %.1fs (CLIP %s/%s + LAION aesthetic head)",
+            time.time() - t0,
+            MODEL,
+            "random" if FAKE_WEIGHTS else PRETRAINED,
+        )
 
     @torch.no_grad()
     def text_vector(self, prompts: list[str]) -> torch.Tensor:
