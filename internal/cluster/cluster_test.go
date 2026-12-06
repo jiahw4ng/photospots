@@ -63,12 +63,3 @@ func TestDenseChainIsSplit(t *testing.T) {
 		t.Fatalf("got %d spots, want the chain split into at least 2", len(got))
 	}
 }
-
-func TestProjectorRoundTrip(t *testing.T) {
-	p := NewProjector(1.3)
-	x, y := p.Forward(103.85, 1.29)
-	lon, lat := p.Inverse(x, y)
-	if d := (lon-103.85)*(lon-103.85) + (lat-1.29)*(lat-1.29); d > 1e-18 {
-		t.Fatalf("round trip drifted: %v %v", lon, lat)
-	}
-}

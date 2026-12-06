@@ -10,9 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// listSpots answers either ?bbox=minLon,minLat,maxLon,maxLat (map view) or
+// handleListSpots answers either ?bbox=minLon,minLat,maxLon,maxLat (map view) or
 // ?lat=&lon=&radius_km= (near me), ranked by score either way.
-func (s *Server) listSpots(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListSpots(w http.ResponseWriter, r *http.Request) {
 	q, err := parseSpotsQuery(r.URL.Query())
 	if err != nil {
 		httpError(w, http.StatusBadRequest, err.Error())
@@ -26,9 +26,9 @@ func (s *Server) listSpots(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"spots": spots})
 }
 
-// getSpot returns one spot, its gallery and today's sun times. With
+// handleGetSpot returns one spot, its gallery and today's sun times. With
 // ?genre=, the gallery puts photos in that genre first.
-func (s *Server) getSpot(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetSpot(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "bad id")

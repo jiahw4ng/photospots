@@ -21,7 +21,8 @@ func Build(ctx context.Context, st *store.Store, region model.Region, params clu
 	if err != nil {
 		return Summary{}, err
 	}
-	proj := cluster.NewProjector((region.BBox.MinLat + region.BBox.MaxLat) / 2)
+	b := region.BBox
+	proj := cluster.NewProjector((b.MinLon+b.MaxLon)/2, (b.MinLat+b.MaxLat)/2)
 	points := photographerPoints(photos, proj)
 	clusters := cluster.Run(points.points, params)
 	spots := describeSpots(clusters, points, photos, proj)

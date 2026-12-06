@@ -7,8 +7,8 @@ import (
 	"github.com/sixdouglas/suncalc"
 )
 
-// sun returns golden and blue hours for ?lat=&lon= on ?date=YYYY-MM-DD (default today).
-func (s *Server) sun(w http.ResponseWriter, r *http.Request) {
+// handleGetSun returns golden and blue hours for ?lat=&lon= on ?date=YYYY-MM-DD (default today).
+func (s *Server) handleGetSun(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	lat, lon, ok := parseLatLon(q)
 	if !ok {

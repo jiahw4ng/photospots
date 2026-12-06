@@ -42,10 +42,10 @@ func (s *Server) Handler() http.Handler {
 // and unknown paths or methods get JSON errors rather than the frontend.
 func (s *Server) apiRoutes(r chi.Router) {
 	r.Use(middleware.Timeout(15 * time.Second))
-	r.Get("/spots", s.listSpots)
-	r.Get("/spots/{id}", s.getSpot)
-	r.Get("/sun", s.sun)
-	r.Get("/genres", s.listGenres)
+	r.Get("/spots", s.handleListSpots)
+	r.Get("/spots/{id}", s.handleGetSpot)
+	r.Get("/sun", s.handleGetSun)
+	r.Get("/genres", s.handleListGenres)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no such endpoint")
 	})
