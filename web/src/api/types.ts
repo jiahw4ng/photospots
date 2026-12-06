@@ -17,6 +17,18 @@ export interface Spot {
   distance_m?: number
 }
 
+// mirrors NodeView: one map cluster, counting only spots that pass the filters
+export interface SpotNode {
+  id: number
+  lat: number
+  lon: number
+  spot_count: number
+  photographers: number // summed over its spots
+  bounds: [number, number, number, number] // minLon, minLat, maxLon, maxLat of its spots
+  top_spot_id: number // best-scored spot; the only one when spot_count is 1
+  top_label: string
+}
+
 // mirrors PhotoView
 export interface Photo {
   title: string

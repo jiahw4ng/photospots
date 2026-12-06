@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { Genre, Spot, SpotDetail } from './types'
+import type { Genre, Spot, SpotDetail, SpotNode } from './types'
 
 export function useGenres() {
   return useQuery({
@@ -34,6 +34,31 @@ export function useSpots({ bbox, minPhotographers, genre }: SpotsParams) {
         .then(r => r.data.spots ?? []),
     enabled: bbox != null,
     placeholderData: keepPreviousData, // keep markers while the next view loads
+  })
+}
+
+// Zooms that have map clusters; mirrors MinNodeZoom and MaxNodeZoom in internal/spots.
+// Closer in than MAX_NODE_ZOOM, the map draws spots.
+export const MIN_NODE_ZOOM = 10
+export const MAX_NODE_ZOOM = 16
+
+export interface NodesParams extends SpotsParams {
+  zoom: number
+}
+
+// useNodes fetches the map clusters in view; it is idle when zoomed in past them.
+export function useNodes({ bbox, zoom, minPhotographers, genre }: NodesParams) {
+  return useQuery<SpotNode[]>({
+    queryKey: ['nodes', bbox, zoom, minPhotographers, genre],
+    queryFn: ({ signal }) =>
+      api
+        .get<{ nodes: SpotNode[] }>('/nodes', {
+          params: { bbox, zoom, min_photographers: minPhotographers, genre },
+          signal,
+        })
+        .then(r => r.data.nodes ?? []),
+    enabled: bbox != null && zoom <= MAX_NODE_ZOOM,
+    placeholderData: keepPreviousData, // keep bubbles while the next view loads
   })
 }
 
