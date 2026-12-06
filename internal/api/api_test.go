@@ -19,6 +19,8 @@ func TestRouting(t *testing.T) {
 		{"GET", "/api/spots", 400, "pass bbox"},
 		{"GET", "/api/spots?bbox=1,2,3", 400, "bbox must be"},
 		{"GET", "/api/spots/abc", 400, "bad id"},
+		{"GET", "/api/nodes?zoom=12", 400, "bbox must be"},
+		{"GET", "/api/nodes?bbox=103.6,1.2,104,1.5", 400, "zoom must be"},
 		{"GET", "/api/nope", 404, "no such endpoint"},
 		{"POST", "/api/genres", 405, "method not allowed"},
 		{"GET", "/api/sun?lat=1.3&lon=103.8&date=2026-06-21", 200, `"sunrise"`},

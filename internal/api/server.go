@@ -44,6 +44,7 @@ func (s *Server) apiRoutes(r chi.Router) {
 	r.Use(middleware.Timeout(15 * time.Second))
 	r.Get("/spots", s.handleListSpots)
 	r.Get("/spots/{id}", s.handleGetSpot)
+	r.Get("/nodes", s.handleListNodes)
 	r.Get("/sun", s.handleGetSun)
 	r.Get("/genres", s.handleListGenres)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

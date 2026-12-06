@@ -22,6 +22,21 @@ type SpotView struct {
 	DistanceM         *float64 `json:"distance_m,omitempty"`
 }
 
+// NodeView is one map cluster: the spots near each other at one zoom
+// level, counting only those that pass the filters. It sits at their
+// photographer-weighted centre. TopSpotID and TopLabel are its best-scored
+// spot; when SpotCount is 1 that is the only one.
+type NodeView struct {
+	ID            int        `json:"id"`
+	Lat           float64    `json:"lat"`
+	Lon           float64    `json:"lon"`
+	SpotCount     int        `json:"spot_count"`
+	Photographers int        `json:"photographers"` // summed over its spots
+	Bounds        [4]float64 `json:"bounds"`        // minLon, minLat, maxLon, maxLat of its spots
+	TopSpotID     int        `json:"top_spot_id"`
+	TopLabel      string     `json:"top_label"`
+}
+
 // PhotoView represents one gallery photo. Quality is the tagger's aesthetic score
 // (about 1-10), nil when untagged; Genres are slugs that passed their threshold.
 type PhotoView struct {
