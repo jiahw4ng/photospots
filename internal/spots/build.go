@@ -15,7 +15,8 @@ type Summary struct {
 	Photos, PhotographerPoints, Spots, PhotosInSpots int
 }
 
-// Build re-clusters every photo inside region and replaces that region's spots.
+// Build re-clusters every photo inside region and replaces that region's
+// spots and their map clusters.
 func Build(ctx context.Context, st *store.Store, region model.Region, params cluster.Params) (Summary, error) {
 	photos, err := st.PhotosIn(ctx, region.BBox)
 	if err != nil {
@@ -26,7 +27,8 @@ func Build(ctx context.Context, st *store.Store, region model.Region, params clu
 	points := photographerPoints(photos, proj)
 	clusters := cluster.Run(points.points, params)
 	spots := describeSpots(clusters, points, photos, proj)
-	if err := replaceSpots(ctx, st, region.BBox, spots); err != nil {
+	nodes := buildNodes(spots, proj, (b.MinLat+b.MaxLat)/2)
+	if err := replaceSpots(ctx, st, region.BBox, spots, nodes); err != nil {
 		return Summary{}, err
 	}
 	return Summary{

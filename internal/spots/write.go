@@ -10,9 +10,9 @@ import (
 	"photospots/internal/store"
 )
 
-// replaceSpots swaps the box's spots for spots in one transaction, so the
-// map never shows a half-built region.
-func replaceSpots(ctx context.Context, st *store.Store, box model.BBox, spots []newSpot) error {
+// replaceSpots swaps the box's spots and map clusters for spots and nodes
+// in one transaction, so the map never shows a half-built region.
+func replaceSpots(ctx context.Context, st *store.Store, box model.BBox, spots []newSpot, nodes []nodeLevel) error {
 	tx, err := st.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -22,7 +22,7 @@ func replaceSpots(ctx context.Context, st *store.Store, box model.BBox, spots []
 	if err := clearSpots(ctx, tx, box); err != nil {
 		return err
 	}
-	baseID, err := maxSpotID(ctx, tx)
+	baseID, err := maxID(ctx, tx, "spots")
 	if err != nil {
 		return err
 	}
@@ -32,23 +32,30 @@ func replaceSpots(ctx context.Context, st *store.Store, box model.BBox, spots []
 	if err := applyStagedSpots(ctx, tx); err != nil {
 		return err
 	}
+	if err := writeNodes(ctx, tx, nodes, baseID); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
-// clearSpots deletes the box's spots and detaches its photos from them.
+// clearSpots deletes the box's spots and map clusters, and detaches its
+// photos from the spots. Deleting either removes their spot_ancestors rows.
 func clearSpots(ctx context.Context, tx pgx.Tx, box model.BBox) error {
 	env := []any{box.MinLon, box.MinLat, box.MaxLon, box.MaxLat}
 	if _, err := tx.Exec(ctx, `DELETE FROM spots WHERE geom && ST_MakeEnvelope($1,$2,$3,$4,4326)`, env...); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM spot_nodes WHERE geom && ST_MakeEnvelope($1,$2,$3,$4,4326)`, env...); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE photos SET spot_id = NULL WHERE geom && ST_MakeEnvelope($1,$2,$3,$4,4326)`, env...)
 	return err
 }
 
-// maxSpotID is where new ids start, so other regions' spots keep theirs.
-func maxSpotID(ctx context.Context, tx pgx.Tx) (int, error) {
+// maxID is where new ids in table start, so other regions' rows keep theirs.
+func maxID(ctx context.Context, tx pgx.Tx, table string) (int, error) {
 	var id int
-	err := tx.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM spots`).Scan(&id)
+	err := tx.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM `+pgx.Identifier{table}.Sanitize()).Scan(&id)
 	return id, err
 }
 
@@ -90,6 +97,41 @@ func applyStagedSpots(ctx context.Context, tx pgx.Tx) error {
 	}
 	if _, err := tx.Exec(ctx, spotGenresSQL); err != nil {
 		return fmt.Errorf("compute spot genres: %w", err)
+	}
+	return nil
+}
+
+// writeNodes stores the map clusters and which node each spot is in at each
+// zoom. Spot i of the build has id baseSpotID+i+1, as in stageSpots.
+func writeNodes(ctx context.Context, tx pgx.Tx, levels []nodeLevel, baseSpotID int) error {
+	baseNodeID, err := maxID(ctx, tx, "spot_nodes")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE node_geo (id int, zoom smallint, lon float8, lat float8) ON COMMIT DROP`); err != nil {
+		return err
+	}
+	var nodeRows, ancestorRows [][]any
+	next := baseNodeID
+	for _, l := range levels {
+		first := next + 1
+		for _, c := range l.centres {
+			next++
+			nodeRows = append(nodeRows, []any{next, l.zoom, c[0], c[1]})
+		}
+		for i, node := range l.of {
+			ancestorRows = append(ancestorRows, []any{baseSpotID + i + 1, l.zoom, first + node})
+		}
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"node_geo"}, []string{"id", "zoom", "lon", "lat"}, pgx.CopyFromRows(nodeRows)); err != nil {
+		return fmt.Errorf("copy nodes: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO spot_nodes (id, zoom, geom)
+		SELECT id, zoom, ST_SetSRID(ST_MakePoint(lon, lat), 4326) FROM node_geo`); err != nil {
+		return fmt.Errorf("insert nodes: %w", err)
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"spot_ancestors"}, []string{"spot_id", "zoom", "node_id"}, pgx.CopyFromRows(ancestorRows)); err != nil {
+		return fmt.Errorf("copy spot ancestors: %w", err)
 	}
 	return nil
 }
