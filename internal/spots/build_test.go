@@ -38,7 +38,14 @@ func TestBuildAgainstDatabase(t *testing.T) {
 	}
 	checkSpotStats(t, st)
 	checkSunsetShare(t, st)
+	checkNodes(t, st)
 	checkNaming(t, st)
+
+	// A rebuild replaces the clusters rather than adding to them.
+	if _, err := Build(ctx, st, testRegion, cluster.DefaultParams); err != nil {
+		t.Fatal(err)
+	}
+	checkNodes(t, st)
 }
 
 // openTestStore connects, migrates, and clears test rows before and after the test.
@@ -59,6 +66,7 @@ func openTestStore(t *testing.T) *store.Store {
 	cleanup := func() {
 		st.DB.Exec(ctx, `DELETE FROM photos WHERE source = 'test'`)
 		st.DB.Exec(ctx, `DELETE FROM spots WHERE `+inTestRegion)
+		st.DB.Exec(ctx, `DELETE FROM spot_nodes WHERE `+inTestRegion)
 		st.DB.Exec(ctx, `DELETE FROM spot_label_cache WHERE input_hash LIKE 'test-%'`)
 	}
 	cleanup()
@@ -137,6 +145,27 @@ func checkSunsetShare(t *testing.T, st *store.Store) {
 	}
 	if share < 0.33 || share > 0.34 {
 		t.Fatalf("sunset share = %v, want 2/6", share)
+	}
+}
+
+// checkNodes: the one spot has one map cluster at every zoom level, sitting
+// on the spot, and nothing else is left in the region.
+func checkNodes(t *testing.T, st *store.Store) {
+	t.Helper()
+	var nodes, ancestors, levels, offSpot int
+	err := st.DB.QueryRow(context.Background(), `
+		SELECT (SELECT count(*) FROM spot_nodes WHERE `+inTestRegion+`),
+		       count(*), count(DISTINCT a.zoom),
+		       count(*) FILTER (WHERE NOT ST_DWithin(n.geom, s.geom, 1e-9))
+		FROM spots s JOIN spot_ancestors a ON a.spot_id = s.id JOIN spot_nodes n ON n.id = a.node_id
+		WHERE s.`+inTestRegion).Scan(&nodes, &ancestors, &levels, &offSpot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := MaxNodeZoom - MinNodeZoom + 1
+	if nodes != want || ancestors != want || levels != want || offSpot != 0 {
+		t.Fatalf("got %d nodes, %d ancestor rows over %d levels, %d off the spot; want %d, %d, %d, 0",
+			nodes, ancestors, levels, offSpot, want, want, want)
 	}
 }
 

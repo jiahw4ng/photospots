@@ -26,6 +26,22 @@ func (s *Server) handleListSpots(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"spots": spots})
 }
 
+// handleListNodes answers ?zoom=&bbox= with the map clusters in view, and
+// takes the same filters as /api/spots.
+func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
+	q, err := parseNodesQuery(r.URL.Query())
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	nodes, err := s.nodesInBox(r.Context(), q)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"nodes": nodes})
+}
+
 // handleGetSpot returns one spot, its gallery and today's sun times. With
 // ?genre=, the gallery puts photos in that genre first.
 func (s *Server) handleGetSpot(w http.ResponseWriter, r *http.Request) {

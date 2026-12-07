@@ -20,6 +20,27 @@ CREATE TABLE IF NOT EXISTS spots (
 );
 CREATE INDEX IF NOT EXISTS spots_geom_idx ON spots USING gist (geom);
 
+-- Map clusters: at each zoom level from 10 to 16, nearby spots are grouped
+-- into one node, drawn as one bubble. Each level's nodes nest inside the
+-- next coarser level's, so the nodes form a tree. Rebuilt with the spots.
+CREATE TABLE IF NOT EXISTS spot_nodes (
+    id   integer  PRIMARY KEY,
+    zoom smallint NOT NULL,
+    geom geometry(Point, 4326) NOT NULL          -- position when built; the API places bubbles itself
+);
+CREATE INDEX IF NOT EXISTS spot_nodes_geom_idx ON spot_nodes USING gist (geom);
+CREATE INDEX IF NOT EXISTS spot_nodes_zoom_idx ON spot_nodes (zoom);
+
+-- The node each spot is in at each zoom level. This holds the whole tree:
+-- a node's parent is the next level's node of any of its spots.
+CREATE TABLE IF NOT EXISTS spot_ancestors (
+    spot_id integer  NOT NULL REFERENCES spots (id) ON DELETE CASCADE,
+    zoom    smallint NOT NULL,
+    node_id integer  NOT NULL REFERENCES spot_nodes (id) ON DELETE CASCADE,
+    PRIMARY KEY (spot_id, zoom)
+);
+CREATE INDEX IF NOT EXISTS spot_ancestors_node_idx ON spot_ancestors (node_id);
+
 
 -- One row per photo from any source (Wikimedia Commons, Flickr, ...).
 --

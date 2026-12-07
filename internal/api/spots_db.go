@@ -61,6 +61,37 @@ func (s *Server) spotsNear(ctx context.Context, q spotsQuery) ([]SpotView, error
 	return collectSpots(rows, true)
 }
 
+// nodesInBox returns the map clusters at q.zoom inside q.bbox, built from
+// the spots that pass the filters. Clusters left with no spots are dropped.
+func (s *Server) nodesInBox(ctx context.Context, q nodesQuery) ([]NodeView, error) {
+	b := q.bbox
+	rows, err := s.Store.DB.Query(ctx, `
+		SELECT n.id,
+		       sum(ST_Y(s.geom) * s.photographer_count) / sum(s.photographer_count),
+		       sum(ST_X(s.geom) * s.photographer_count) / sum(s.photographer_count),
+		       count(*), sum(s.photographer_count),
+		       min(ST_X(s.geom)), min(ST_Y(s.geom)), max(ST_X(s.geom)), max(ST_Y(s.geom)),
+		       (array_agg(s.id ORDER BY s.score DESC, s.id))[1],
+		       (array_agg(s.label ORDER BY s.score DESC, s.id))[1]
+		FROM spot_nodes n
+		JOIN spot_ancestors a ON a.node_id = n.id
+		JOIN spots s ON s.id = a.spot_id
+		WHERE n.zoom = $5 AND n.geom && ST_MakeEnvelope($1,$2,$3,$4,4326)
+		  AND s.photographer_count >= $6`+genreFilter(7)+`
+		GROUP BY n.id
+		ORDER BY sum(s.photographer_count) DESC`,
+		b[0], b[1], b[2], b[3], q.zoom, q.minPhotographers, q.genre, q.includeHidden)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (NodeView, error) {
+		var n NodeView
+		err := r.Scan(&n.ID, &n.Lat, &n.Lon, &n.SpotCount, &n.Photographers,
+			&n.Bounds[0], &n.Bounds[1], &n.Bounds[2], &n.Bounds[3], &n.TopSpotID, &n.TopLabel)
+		return n, err
+	})
+}
+
 // spotByID returns one spot, or pgx.ErrNoRows when there is none.
 func (s *Server) spotByID(ctx context.Context, id int) (SpotView, error) {
 	return scanSpot(s.Store.DB.QueryRow(ctx, `SELECT `+spotCols+` FROM spots s WHERE s.id = $1`, id), false)

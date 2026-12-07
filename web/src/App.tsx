@@ -1,19 +1,24 @@
 import Box from '@mui/material/Box'
 import type { Map as LeafletMap } from 'leaflet'
 import { useState } from 'react'
-import { useSpots } from './api/queries'
+import { MAX_NODE_ZOOM, useNodes, useSpots } from './api/queries'
 import SpotDetail from './components/SpotDetail'
 import SpotList from './components/SpotList'
-import SpotMap from './components/SpotMap'
+import SpotMap, { type MapView } from './components/SpotMap'
 
 export default function App() {
   const [map, setMap] = useState<LeafletMap | null>(null)
-  const [bbox, setBbox] = useState<string | null>(null)
+  const [view, setView] = useState<MapView | null>(null)
   const [minPhotographers, setMinPhotographers] = useState(3)
   const [genre, setGenre] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
+  const bbox = view?.bbox ?? null
+  const zoom = view?.zoom ?? 0
   const spots = useSpots({ bbox, minPhotographers, genre })
+  const nodes = useNodes({ bbox, zoom, minPhotographers, genre })
+  // Zoomed out, the map draws clusters; zoomed in past them, the spots themselves.
+  const mapNodes = zoom <= MAX_NODE_ZOOM ? (nodes.data ?? []) : null
 
   const nearMe = () => {
     if (!navigator.geolocation) return alert('Could not get your location.')
@@ -32,7 +37,13 @@ export default function App() {
         gridTemplateRows: { xs: '55% 45%', md: '100%' },
       }}
     >
-      <SpotMap spots={spots.data ?? []} onBoundsChange={setBbox} onSelect={setSelectedId} onMapReady={setMap} />
+      <SpotMap
+        spots={spots.data ?? []}
+        nodes={mapNodes}
+        onViewChange={setView}
+        onSelect={setSelectedId}
+        onMapReady={setMap}
+      />
       <Box
         component="aside"
         sx={{
