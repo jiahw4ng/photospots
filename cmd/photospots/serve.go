@@ -14,10 +14,10 @@ import (
 	"photospots/internal/store"
 )
 
-// How long in-flight requests get to finish after Ctrl-C.
+// How long in-flight requests get to finish after Ctrl-C or SIGTERM.
 const shutdownGrace = 10 * time.Second
 
-// serve runs the HTTP server on addr until ctx is cancelled (Ctrl-C), then
+// serve runs the HTTP server on addr until ctx is cancelled (Ctrl-C or SIGTERM), then
 // shuts down gracefully. It serves every region; sun times use the time
 // zone at each spot, looked up from its coordinates.
 func serve(ctx context.Context, st *store.Store, addr string) error {

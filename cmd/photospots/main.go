@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"photospots/internal/store"
 )
@@ -51,7 +52,8 @@ func run(cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// Ctrl-C sends SIGINT; `docker stop` and most hosts send SIGTERM.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	st, err := openStore(ctx)
 	if err != nil {
