@@ -153,7 +153,7 @@ ingest-flickr: ## 1. Import Flickr photos (needs FLICKR_API_KEY in .env)
 
 .PHONY: tag
 tag: ## 2. Run the CLIP tagger on pending photos
-	docker compose run --rm tagger
+	docker compose run --rm --build tagger
 
 .PHONY: cluster
 cluster: ## 3. Rebuild spots (and their genre shares) from tagged photos
