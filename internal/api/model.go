@@ -68,9 +68,11 @@ type TimeWindowView struct {
 }
 
 // SunDayView is one day's sunrise, sunset, and golden and blue hours, in
-// the server's time zone.
+// the time zone where they were asked for. TimeZone names that zone (IANA,
+// such as Asia/Singapore) so clients show local times there, not the viewer's.
 type SunDayView struct {
 	Date          string         `json:"date"`
+	TimeZone      string         `json:"time_zone"`
 	Sunrise       time.Time      `json:"sunrise"`
 	Sunset        time.Time      `json:"sunset"`
 	MorningBlue   TimeWindowView `json:"morning_blue_hour"`

@@ -16,7 +16,7 @@ export default function SunTimes({ sun }: { sun: SunDay }) {
         <Box key={i} sx={{ display: 'contents' }}>
           <Typography color="text.secondary">{name}</Typography>
           <Typography>
-            {fmtTime(w.start)}–{fmtTime(w.end)}
+            {fmtTime(w.start, sun.time_zone)}–{fmtTime(w.end, sun.time_zone)}
           </Typography>
         </Box>
       ))}

@@ -20,8 +20,8 @@ var webFS embed.FS
 
 // Server answers the HTTP API from the database and serves the frontend.
 type Server struct {
-	Store    *store.Store
-	Location *time.Location // time zone for sun times
+	Store *store.Store
+	Zones ZoneFinder // finds each spot's time zone for its sun times
 }
 
 // Handler returns the whole site: /healthz, the JSON API under /api, and

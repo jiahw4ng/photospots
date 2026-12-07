@@ -66,6 +66,6 @@ func (s *Server) handleGetSpot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"spot":   sp,
 		"photos": photos,
-		"sun":    sunTimes(time.Now().In(s.Location), sp.Lat, sp.Lon),
+		"sun":    sunTimes(time.Now().In(s.zoneAt(sp.Lat, sp.Lon)), sp.Lat, sp.Lon),
 	})
 }

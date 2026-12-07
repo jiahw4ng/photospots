@@ -7,7 +7,8 @@ import (
 	"github.com/sixdouglas/suncalc"
 )
 
-// handleGetSun returns golden and blue hours for ?lat=&lon= on ?date=YYYY-MM-DD (default today).
+// handleGetSun returns golden and blue hours for ?lat=&lon= on ?date=YYYY-MM-DD
+// (default today), as local times at that point.
 func (s *Server) handleGetSun(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	lat, lon, ok := parseLatLon(q)
@@ -15,7 +16,7 @@ func (s *Server) handleGetSun(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, errLatLon.Error())
 		return
 	}
-	day, err := s.day(q.Get("date"))
+	day, err := day(q.Get("date"), s.zoneAt(lat, lon))
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
 		return
@@ -23,12 +24,12 @@ func (s *Server) handleGetSun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, sunTimes(day, lat, lon))
 }
 
-// day parses YYYY-MM-DD in the server's time zone; empty means today.
-func (s *Server) day(date string) (time.Time, error) {
+// day parses YYYY-MM-DD in loc; empty means today there.
+func day(date string, loc *time.Location) (time.Time, error) {
 	if date == "" {
-		return time.Now().In(s.Location), nil
+		return time.Now().In(loc), nil
 	}
-	t, err := time.ParseInLocation("2006-01-02", date, s.Location)
+	t, err := time.ParseInLocation("2006-01-02", date, loc)
 	return t.Add(12 * time.Hour), err
 }
 
@@ -41,6 +42,7 @@ func sunTimes(day time.Time, lat, lon float64) SunDayView {
 	at := func(n suncalc.DayTimeName) time.Time { return t[n].Value.In(day.Location()) }
 	return SunDayView{
 		Date:          noon.Format("2006-01-02"),
+		TimeZone:      day.Location().String(),
 		Sunrise:       at(suncalc.Sunrise),
 		Sunset:        at(suncalc.Sunset),
 		MorningBlue:   TimeWindowView{at(suncalc.Dawn), at(suncalc.Sunrise)},

@@ -8,8 +8,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ringsaturn/tzf"
+
 	"photospots/internal/api"
-	"photospots/internal/model"
 	"photospots/internal/store"
 )
 
@@ -17,13 +18,14 @@ import (
 const shutdownGrace = 10 * time.Second
 
 // serve runs the HTTP server on addr until ctx is cancelled (Ctrl-C), then
-// shuts down gracefully. Sun times use the region's time zone.
-func serve(ctx context.Context, st *store.Store, region model.Region, addr string) error {
-	loc, err := time.LoadLocation(region.TimeZone)
+// shuts down gracefully. It serves every region; sun times use the time
+// zone at each spot, looked up from its coordinates.
+func serve(ctx context.Context, st *store.Store, addr string) error {
+	zones, err := tzf.NewDefaultFinder()
 	if err != nil {
-		return err
+		return fmt.Errorf("loading time zone boundaries: %w", err)
 	}
-	srv := &http.Server{Addr: addr, Handler: (&api.Server{Store: st, Location: loc}).Handler()}
+	srv := &http.Server{Addr: addr, Handler: (&api.Server{Store: st, Zones: zones}).Handler()}
 	shutdown := shutdownOnCancel(ctx, srv)
 	log.Printf("serving on http://localhost%s", addr)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {

@@ -73,7 +73,7 @@ func dispatch(ctx context.Context, st *store.Store, cmd string, opts options) er
 	case "cluster":
 		return clusterSpots(ctx, st, opts.region, opts.names)
 	case "serve":
-		return serve(ctx, st, opts.region, opts.addr)
+		return serve(ctx, st, opts.addr)
 	default:
 		return errUsage
 	}

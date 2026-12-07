@@ -16,9 +16,8 @@ import (
 
 // A patch of open ocean, so the integration test never touches real data.
 var testRegion = model.Region{
-	Name:     "test-ocean",
-	BBox:     model.BBox{MinLon: -30.01, MinLat: -0.01, MaxLon: -29.99, MaxLat: 0.01},
-	TimeZone: "UTC",
+	Name: "test-ocean",
+	BBox: model.BBox{MinLon: -30.01, MinLat: -0.01, MaxLon: -29.99, MaxLat: 0.01},
 }
 
 const inTestRegion = `geom && ST_MakeEnvelope(-30.01,-0.01,-29.99,0.01,4326)`

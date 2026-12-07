@@ -59,6 +59,7 @@ export interface TimeWindow {
 // mirrors SunDayView
 export interface SunDay {
   date: string
+  time_zone: string // IANA zone the times are local to, such as Asia/Singapore
   sunrise: string
   sunset: string
   morning_blue_hour: TimeWindow
