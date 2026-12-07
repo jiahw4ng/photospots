@@ -28,9 +28,14 @@ type spotsQuery struct {
 // inside bbox, counting only the spots that pass the filters.
 type nodesQuery struct {
 	spotFilters
-	bbox []float64
+	bbox []float64 // the view widened by nodeSearchPad
 	zoom int
 }
+
+// A cluster's spots spread around its stored centre, so a cluster can have
+// spots in view while its centre is just off-screen. /api/nodes searches
+// this many view widths (and heights) beyond each edge of the view.
+const nodeSearchPad = 0.5
 
 // nearPoint is a "near me" search: a centre and a radius in metres.
 type nearPoint struct {
@@ -59,8 +64,9 @@ func parseSpotsQuery(v url.Values) (spotsQuery, error) {
 	return q, nil
 }
 
-// parseNodesQuery validates an /api/nodes query string. Zooms outside the
-// levels that have clusters are clamped to the nearest one.
+// parseNodesQuery validates an /api/nodes query string and widens its bbox
+// by nodeSearchPad. Zooms outside the levels that have clusters are
+// clamped to the nearest one.
 func parseNodesQuery(v url.Values) (nodesQuery, error) {
 	q := nodesQuery{spotFilters: parseFilters(v)}
 	b, err := parseBBox(v)
@@ -71,8 +77,15 @@ func parseNodesQuery(v url.Values) (nodesQuery, error) {
 	if err != nil {
 		return q, errors.New("zoom must be a whole number")
 	}
-	q.bbox, q.zoom = b, max(spots.MinNodeZoom, min(spots.MaxNodeZoom, z))
+	q.bbox, q.zoom = padBBox(b, nodeSearchPad), max(spots.MinNodeZoom, min(spots.MaxNodeZoom, z))
 	return q, nil
+}
+
+// padBBox widens b (minLon, minLat, maxLon, maxLat) by frac of its width
+// and height on each side, keeping latitudes within ±90.
+func padBBox(b []float64, frac float64) []float64 {
+	dx, dy := (b[2]-b[0])*frac, (b[3]-b[1])*frac
+	return []float64{b[0] - dx, max(-90, b[1]-dy), b[2] + dx, min(90, b[3]+dy)}
 }
 
 // parseFilters reads the filter parameters, with defaults for missing ones.

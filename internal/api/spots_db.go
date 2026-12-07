@@ -61,7 +61,8 @@ func (s *Server) spotsNear(ctx context.Context, q spotsQuery) ([]SpotView, error
 	return collectSpots(rows, true)
 }
 
-// nodesInBox returns the map clusters at q.zoom inside q.bbox, built from
+// nodesInBox returns the map clusters at q.zoom whose centres are inside
+// q.bbox (already widened beyond the view by parseNodesQuery), built from
 // the spots that pass the filters. Clusters left with no spots are dropped.
 func (s *Server) nodesInBox(ctx context.Context, q nodesQuery) ([]NodeView, error) {
 	b := q.bbox

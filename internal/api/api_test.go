@@ -1,7 +1,9 @@
 package api
 
 import (
+	"math"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -44,5 +46,23 @@ func TestFrontend(t *testing.T) {
 	hint := rec.Code == 503 && strings.Contains(body, "make web-build")
 	if !built && !hint {
 		t.Fatalf("GET /: got %d %q, want the app or the build hint", rec.Code, body)
+	}
+}
+
+// /api/nodes searches half a view beyond each edge, so clusters whose
+// centres are just off-screen still show.
+func TestNodesQueryPadsBBox(t *testing.T) {
+	q, err := parseNodesQuery(url.Values{"bbox": {"103.6,1.2,104,1.5"}, "zoom": {"12"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []float64{103.4, 1.05, 104.2, 1.65}
+	for i := range want {
+		if math.Abs(q.bbox[i]-want[i]) > 1e-9 {
+			t.Fatalf("bbox = %v, want %v", q.bbox, want)
+		}
+	}
+	if b := padBBox([]float64{0, -80, 10, 80}, 0.5); b[1] != -90 || b[3] != 90 {
+		t.Errorf("padBBox did not clamp latitude: %v", b)
 	}
 }
